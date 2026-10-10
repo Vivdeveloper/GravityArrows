@@ -85,9 +85,10 @@ def main():
     # Status-bar icon for play reminders: Android wants a 96×96 white shape on transparent.
     save_png(monochrome(96), os.path.join(IMAGES, 'notification-icon.png'))
 
-    # Native splash: Android 12+ crops the splash icon to a circle, so pad the logo.
-    save_png(centred(Image.new('RGBA', (768, 768), (0, 0, 0, 0)), fit(logo, 520, 520)),
-             os.path.join(IMAGES, 'splash-icon.png'), colors=256)
+    # Native splash: deliberately empty. Android shows only the blue background for the moment the
+    # app starts, then the animated splash (src/components/animated-splash.tsx) drops the logo in.
+    # A logo here appeared, vanished and dropped in again, which looked like two splash screens.
+    save_png(Image.new('RGBA', (288, 288), (0, 0, 0, 0)), os.path.join(IMAGES, 'splash-icon.png'))
     # Logo for the animated in-app splash.
     save_png(fit(logo, 720, 720), os.path.join(IMAGES, 'splash-logo.png'), colors=256)
 

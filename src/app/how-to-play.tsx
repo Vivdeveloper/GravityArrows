@@ -16,7 +16,7 @@ import { useGame } from '@/save/game-provider';
 const ICON = 44;
 
 const STEPS = [
-  { color: Palette.red, text: 'Swipe on the maze to move' },
+  { color: Palette.red, text: 'Swipe to move. Hold to keep running!' },
   { color: Palette.orange, text: 'Collect all the stars' },
   { color: Palette.green, text: 'Reach the glowing portal' },
 ];

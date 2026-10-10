@@ -28,6 +28,7 @@ Run lint and typecheck before declaring any task done.
 - EAS runs `npm ci`, which fails if `package-lock.json` doesn't match `package.json` exactly. npm 10 and npm 11 write optional WebAssembly packages (`@emnapi/*`) differently, so a lock written by one can break the other.
 - Node is pinned to **24.13.0** (npm 11.6.2) in `.nvmrc`, `package.json` → `engines` and `eas.json` → `build.base.node`. Use that version locally and change all three together.
 - After adding, removing or upgrading any package, run `npm run check:lock`. It does a dry-run clean install with npm 11 and npm 10; both must pass before you commit or build.
+- `npx expo install` (npm 11) drops the `@emnapi/*` entries every time. If `check:lock` fails with "Missing: @emnapi/... from lock file", run `npm run fix:lock` (rewrites only the lock file with npm 10, no version changes), then `npm run check:lock` again.
 - Commit `package-lock.json` together with `package.json`; never build with an uncommitted lock file.
 
 ## Navigation & Routing

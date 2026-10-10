@@ -30,6 +30,19 @@ Behaviour that differs by version is handled: the Android 12+ splash screen, And
 
 Test on at least one old phone (Android 8–10) and one new one (Android 14–16), or use the Pre-launch report, which runs the build on a range of real devices.
 
+## App size
+
+| Build | What's inside | Size a player downloads |
+|---|---|---|
+| `preview` (`.apk` for testing) | 64-bit ARM only (`arm64-v8a`), compressed native libraries | Roughly 25–35 MB |
+| `production` (`.aab` for Play) | All four CPU types, so every device can install it | Google Play sends each phone only its own CPU type: roughly 25–35 MB |
+
+- The settings live in `app.config.js` (via `expo-build-properties`), switched by `APP_VARIANT=preview` from `eas.json`.
+- Both builds use R8 and resource shrinking, which removes unused Java code and resources. If a release build behaves differently from development (for example a native feature stops working), check R8 first: turn `enableMinifyInReleaseBuilds` off in `app.config.js` and rebuild to compare.
+- Most of the size is native code (React Native, Hermes, Reanimated, Firebase); images and sounds are only about 5 MB.
+- A universal APK with every CPU type is about 4× bigger. Don't share that one; use the `preview` profile.
+- Play Console → **App bundle explorer** shows the real download size per device after you upload.
+
 ## Build and upload
 
 ```bash

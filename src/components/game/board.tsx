@@ -1,5 +1,5 @@
 import { memo, useEffect, type ReactNode } from 'react';
-import { Image, StyleSheet, View, type ImageSourcePropType } from 'react-native';
+import { Image, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -66,6 +66,8 @@ type Props = {
   onMove?: (dir: Direction) => void;
   /** Direction of the next good move, shown as a bouncing arrow next to the hero. */
   hint?: Direction | null;
+  /** Training coach for the first levels: a hand that shows the swipe (and the hold, to run fast). */
+  coach?: { dir: Direction; hold: boolean } | null;
 };
 
 const A11Y_ACTIONS = DIRECTIONS.map((d) => ({ name: d, label: `Move ${d}` }));
@@ -432,7 +434,7 @@ function AnimatedHero({
   );
 }
 
-export function Board({ level, state, tile, skin, lastMove, reduceMotion, celebrating, onMove, hint }: Props) {
+export function Board({ level, state, tile, skin, lastMove, reduceMotion, celebrating, onMove, hint, coach }: Props) {
   const bob = useSharedValue(0);
 
   useEffect(() => {
@@ -521,6 +523,9 @@ export function Board({ level, state, tile, skin, lastMove, reduceMotion, celebr
         bob={bob}
       />
       {hint ? <HintArrow dir={hint} from={state.player} tile={tile} reduceMotion={reduceMotion} /> : null}
+      {coach && !hint ? (
+        <CoachHand key={`${coach.dir}-${coach.hold}`} dir={coach.dir} hold={coach.hold} from={state.player} tile={tile} reduceMotion={reduceMotion} />
+      ) : null}
     </View>
   );
 }
@@ -557,6 +562,57 @@ function HintArrow({ dir, from, tile, reduceMotion }: { dir: Direction; from: Po
   );
 }
 
+/**
+ * Training hand: appears on the hero and swipes the way to go. With `hold` it keeps the finger
+ * down at the end of the swipe, with a pulsing ring, to show "hold to run fast".
+ */
+function CoachHand({ dir, hold, from, tile, reduceMotion }: { dir: Direction; hold: boolean; from: Position; tile: number; reduceMotion: boolean }) {
+  const t = useSharedValue(reduceMotion ? 0.55 : 0);
+  useEffect(() => {
+    if (reduceMotion) return;
+    t.set(withRepeat(withTiming(1, { duration: hold ? 2000 : 1300, easing: Easing.linear }), -1, false));
+    return () => cancelAnimation(t);
+  }, [t, hold, reduceMotion]);
+
+  const [dx, dy] = HINT_STEP[dir];
+  const travel = tile * 1.1;
+  const size = tile * 0.8;
+  const hand = useAnimatedStyle(() => {
+    const p = t.get();
+    // 0–15%: finger appears on the hero; 15–55%: swipe; then lift away, or (hold) stay pressed.
+    const swipe = Math.min(1, Math.max(0, (p - 0.15) / 0.4));
+    const eased = 1 - (1 - swipe) * (1 - swipe);
+    const fadeIn = Math.min(1, p / 0.15);
+    const fadeOut = hold ? (p > 0.9 ? (1 - p) / 0.1 : 1) : p > 0.6 ? Math.max(0, 1 - (p - 0.6) / 0.2) : 1;
+    return {
+      opacity: fadeIn * fadeOut,
+      transform: [{ translateX: dx * travel * eased }, { translateY: dy * travel * eased }],
+    };
+  });
+  const ring = useAnimatedStyle(() => {
+    const p = t.get();
+    if (!hold || p < 0.55) return { opacity: 0 };
+    // Three quick pulses while the finger stays down.
+    const pulse = ((p - 0.55) * 6.6) % 1;
+    return { opacity: 0.85 * (1 - pulse) };
+  });
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.coach,
+        { left: from.col * tile + (tile - size) / 2 + tile * 0.12, top: from.row * tile + tile * 0.2, width: size, height: size },
+        hand,
+      ]}>
+      <Animated.View
+        style={[styles.coachRing, { width: size * 0.7, height: size * 0.7, borderRadius: size * 0.35, top: -size * 0.15 }, ring]}
+      />
+      <Text style={{ fontSize: size * 0.72 }}>👆</Text>
+    </Animated.View>
+  );
+}
+
 function describeBoard(level: Level, state: GameState): string {
   const left = level.stars.length - countCollected(level, state);
   return `Maze, ${level.rows} by ${level.cols}. You are at row ${state.player.row + 1}, column ${state.player.col + 1}. ${
@@ -569,6 +625,8 @@ function countCollected(level: Level, state: GameState): number {
 }
 
 const styles = StyleSheet.create({
+  coach: { position: 'absolute', alignItems: 'center', justifyContent: 'flex-start', zIndex: 6 },
+  coachRing: { position: 'absolute', borderWidth: 4, borderColor: '#FFD21F' },
   hintArrow: { position: 'absolute', alignItems: 'center', justifyContent: 'center', zIndex: 5 },
   hintIcon: { position: 'relative', zIndex: 1 },
   hintGlow: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(255,255,255,0.7)', borderWidth: 3, borderColor: '#FFD21F' },

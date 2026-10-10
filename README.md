@@ -35,6 +35,7 @@ npx eas-cli@latest build -p android --profile development   # cloud
 | `npm run solutions` | Store the shortest routes of the hand-made levels (for instant hints) |
 | `npx expo install <pkg>` | Add a package (always use this, not `npm install <pkg>`) |
 | `npm run check:lock` | Check `package-lock.json` installs cleanly with npm 11 and npm 10, as EAS runs it (run after any package change) |
+| `npm run fix:lock` | Repair the lock file when `check:lock` reports missing `@emnapi/*` packages |
 
 Run `npm run lint`, `npm run typecheck` and `npm test` before you commit.
 
@@ -58,6 +59,7 @@ plugins/            Expo config plugins (native debug symbols, no push auto-regi
 store/              Play Store graphics and privacy policies
 google-services.json  Firebase config for Android (see docs/firebase.md)
 firebase.json     Child-safe Firebase settings (no advertising ID)
+app.config.js     Build settings per EAS profile (APK size); the config itself is app.json
 ```
 
 ## Docs

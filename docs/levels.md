@@ -24,3 +24,15 @@ Every level ships its shortest route, so the hint button answers instantly on ph
 - Hand-made levels store it in `src/game/handmade-solutions.json`. After editing a hand-made level, run `npm run solutions`; the tests fail if a stored route no longer wins in `par` moves.
 
 When the player wanders off the route, `nextHintAsync` in `src/game/solver.ts` searches from where they are, pausing every few hundred states so the game keeps responding. Never call `solve()` for a whole level inside the app: on a slow phone it can freeze for seconds.
+
+## Training levels (1–3)
+
+The first three levels teach the controls with a coach hand on the board, until each level has been finished once (`TRAINING` in `src/app/play/[id].tsx`, `CoachHand` in `src/components/game/board.tsx`):
+
+| Level | Lesson | Coach |
+|---|---|---|
+| 1 | Swipe to move | The hand swipes the next step from the hero for the first 3 moves |
+| 2 | Keep swiping to run | The hand comes back after 3 seconds without a move |
+| 3 | Swipe and hold to run fast | The hand swipes and stays down with a pulsing ring until the child does a hold-run, then "Super fast! 🚀" |
+
+The hand always points along the level's stored shortest route (the hint system). Level 3 starts with three steps in a straight line so holding pays off; keep a straight run near the start if you redesign it.

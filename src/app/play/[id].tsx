@@ -11,6 +11,7 @@ import { panelSlam } from '@/components/animations';
 import { BubbleText } from '@/components/bubble-text';
 import { ComicButton, INK } from '@/components/comic-button';
 import { Board, pathDuration, type LastMove } from '@/components/game/board';
+import { createHoldRunner, MIN_SWIPE } from '@/components/game/hold-runner';
 import { BLOCK_RATIO, SCENERY } from '@/components/game/tile-images';
 import { IntroOverlay, LevelCompleteOverlay, PauseOverlay } from '@/components/game/overlays';
 import { ArrowIcon, FootprintsIcon, KeyIcon, LightbulbIcon, PauseIcon, RestartIcon, StarIcon, StopwatchIcon } from '@/components/icons';
@@ -19,7 +20,7 @@ import { Fonts, MaxContentWidth, Palette } from '@/constants/theme';
 import { countBits, createInitialState, move, rateMoves } from '@/game/engine';
 import { getLevel, LEVEL_COUNT } from '@/game/levels';
 import { getSkin } from '@/game/skins';
-import { nextHintAsync } from '@/game/solver';
+import { nextHint, nextHintAsync } from '@/game/solver';
 import type { Direction, Level } from '@/game/types';
 import { useGame } from '@/save/game-provider';
 import { askReminderPermission } from '@/notifications/reminders';
@@ -40,18 +41,44 @@ type Overlay = 'none' | 'intro' | 'pause' | 'complete';
 type Hint = Direction | 'thinking' | 'stuck' | null;
 type Result = { stars: number; coinsEarned: number; timeMs: number };
 
-const MIN_SWIPE = 24;
+/** The first levels teach the controls with a coach hand on the board (until finished once). */
+type Training = 'swipe' | 'keep' | 'hold';
+const TRAINING: Partial<Record<number, Training>> = { 1: 'swipe', 2: 'keep', 3: 'hold' };
+const COACH_TEXT: Record<Training, string> = {
+  swipe: 'Swipe this way to move!',
+  keep: 'Swipe again and again to run!',
+  hold: 'Swipe and HOLD to run fast!',
+};
+/** How long the player is left alone before the hand shows again. */
+const COACH_IDLE_MS: Record<Training, number> = { swipe: 0, keep: 3000, hold: 1500 };
+/** Level 1's hand guides this many moves, then lets the child explore. */
+const SWIPE_LESSON_MOVES = 3;
 
-/** Swiping on the maze works like tapping an arrow. */
-function SwipeArea({ onSwipe, children }: { onSwipe: (dir: Direction) => void; children: ReactNode }) {
+/** Swiping on the maze moves the hero; swipe and hold keeps running (walk levels). */
+function SwipeArea({
+  onSwipe,
+  repeat,
+  onHoldRun,
+  children,
+}: {
+  onSwipe: (dir: Direction) => number | null;
+  repeat: boolean;
+  /** Called for each step made by keeping the finger down. */
+  onHoldRun: () => void;
+  children: ReactNode;
+}) {
+  const [runner] = useState(createHoldRunner);
+  useEffect(() => {
+    runner.configure(onSwipe, repeat, onHoldRun);
+  });
+  useEffect(() => runner.stop, [runner]);
+
   const swipe = Gesture.Pan()
     .runOnJS(true)
     .minDistance(MIN_SWIPE)
-    .onEnd((e) => {
-      const { translationX: dx, translationY: dy } = e;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) < MIN_SWIPE) return;
-      onSwipe(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
-    });
+    .onUpdate((e) => runner.update(e.translationX, e.translationY))
+    .onEnd((e) => runner.end(e.translationX, e.translationY))
+    .onFinalize(() => runner.stop());
   return <GestureDetector gesture={swipe}>{children}</GestureDetector>;
 }
 
@@ -154,6 +181,11 @@ function Game({ level }: { level: Level }) {
   const [hint, setHint] = useState<Hint>(null);
   /** "Collect all the stars first" popup; seq restarts its pop-in each time. */
   const [notice, setNotice] = useState<{ seq: number; left: number } | null>(null);
+  const [training] = useState<Training | null>(() => (save.levelStars[level.id] ? null : (TRAINING[level.id] ?? null)));
+  /** Coach hand visible right now (hidden while moving, back after a short idle). */
+  const [coachShown, setCoachShown] = useState(true);
+  const [coachDone, setCoachDone] = useState(false);
+  const [ranFast, setRanFast] = useState(false);
   const [area, setArea] = useState({ width: 0, height: 0 });
   /** Bumped on restart so the HUD clock starts again from zero. */
   const [run, setRun] = useState(0);
@@ -169,6 +201,7 @@ function Game({ level }: { level: Level }) {
   const hintToken = useRef(0);
   const endTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const coachTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const now = Date.now();
@@ -178,6 +211,7 @@ function Game({ level }: { level: Level }) {
     return () => {
       if (endTimer.current) clearTimeout(endTimer.current);
       if (noticeTimer.current) clearTimeout(noticeTimer.current);
+      if (coachTimer.current) clearTimeout(coachTimer.current);
     };
     // Mount only: the opening overlay decides whether the clock starts paused.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -221,6 +255,8 @@ function Game({ level }: { level: Level }) {
     if (endTimer.current) clearTimeout(endTimer.current);
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
     setNotice(null);
+    if (coachTimer.current) clearTimeout(coachTimer.current);
+    setCoachShown(true);
     setRun((n) => n + 1);
     setState(createInitialState(level));
     setLastMove(null);
@@ -235,15 +271,27 @@ function Game({ level }: { level: Level }) {
     setOverlay('none');
   };
 
-  const onMove = (dir: Direction) => {
-    if (overlay !== 'none' || state.status !== 'playing') return;
+  /** Plays a swipe. Returns how long its animation runs, or null if nothing moved (or the level ended). */
+  const onMove = (dir: Direction): number | null => {
+    if (overlay !== 'none' || state.status !== 'playing') return null;
     const res = move(level, state, dir);
     playMoveFeedback(res.events, level.mode, save.settings);
-    if (!res.moved) return;
+    if (!res.moved) return null;
 
     setHint(null);
     hintToken.current += 1;
     seq.current += 1;
+    if (training && !coachDone) {
+      setCoachShown(false);
+      if (coachTimer.current) clearTimeout(coachTimer.current);
+      if (training === 'swipe' && res.state.moves >= SWIPE_LESSON_MOVES) {
+        setCoachDone(true);
+      } else {
+        // Show the next step once the hero has arrived (and, after the first level, only if the child waits).
+        const arrive = reduceMotion ? 0 : pathDuration(res.path, level.mode) + 120;
+        coachTimer.current = setTimeout(() => setCoachShown(true), Math.max(arrive, COACH_IDLE_MS[training]));
+      }
+    }
     setLastMove({
       seq: seq.current,
       dir,
@@ -277,6 +325,17 @@ function Game({ level }: { level: Level }) {
         }
       }, reduceMotion ? 250 : pathDuration(res.path, level.mode) + 650);
     }
+    if (res.state.status === 'won') return null;
+    return reduceMotion ? 0 : pathDuration(res.path, level.mode);
+  };
+
+  const onHoldRun = () => {
+    if (training !== 'hold' || coachDone) return;
+    // Lesson learned: celebrate, then let them play.
+    setCoachDone(true);
+    setRanFast(true);
+    if (coachTimer.current) clearTimeout(coachTimer.current);
+    coachTimer.current = setTimeout(() => setRanFast(false), 2500);
   };
 
   const askHint = async () => {
@@ -302,6 +361,19 @@ function Game({ level }: { level: Level }) {
   };
 
   // Blocks show a cliff side below the last row, so leave room for it.
+  /** The line under the board: hint state first, then the training lesson, then the default. */
+  const helpText = (() => {
+    if (hint === 'stuck') return "Let's start again! Tap ↻";
+    if (hint === 'thinking') return 'Let me think…';
+    if (hint) return 'Swipe this way!';
+    if (ranFast) return 'Super fast! 🚀';
+    if (training && !coachDone) return COACH_TEXT[training];
+    return level.mode === 'gravity' ? 'Swipe to flip gravity!' : 'Swipe to move!';
+  })();
+
+  const coaching = !!training && !coachDone && coachShown && overlay === 'none' && state.status === 'playing' && !hint;
+  const coachDir = coaching ? nextHint(level, state) : null;
+
   const tile = Math.floor(Math.min(area.width / level.cols, area.height / (level.rows + BLOCK_RATIO - 1), 76));
   const starsGot = countBits(state.starsCollected);
   const celebrating = state.status === 'won';
@@ -347,7 +419,7 @@ function Game({ level }: { level: Level }) {
           </View>
         ) : null}
 
-        <SwipeArea onSwipe={onMove}>
+        <SwipeArea onSwipe={onMove} repeat={level.mode === 'walk'} onHoldRun={onHoldRun}>
           <View style={styles.boardArea} onLayout={onLayout}>
             {tile > 0 ? (
               <Board
@@ -360,6 +432,7 @@ function Game({ level }: { level: Level }) {
                 celebrating={celebrating}
                 onMove={onMove}
                 hint={hint === 'stuck' || hint === 'thinking' ? null : hint}
+                coach={coachDir ? { dir: coachDir, hold: training === 'hold' } : null}
               />
             ) : null}
             {notice ? <StarsNotice key={notice.seq} left={notice.left} reduceMotion={reduceMotion} /> : null}
@@ -369,15 +442,7 @@ function Game({ level }: { level: Level }) {
         <View style={styles.hint}>
           <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={styles.hintText}>
             <BubbleText size={20} stroke={3} outline={INK} color={hint === 'stuck' ? '#FFD21F' : '#FFFFFF'}>
-              {hint === 'stuck'
-                ? "Let's start again! Tap ↻"
-                : hint === 'thinking'
-                  ? 'Let me think…'
-                  : hint
-                  ? 'Swipe this way!'
-                  : level.mode === 'gravity'
-                    ? 'Swipe to flip gravity!'
-                    : 'Swipe to move!'}
+              {helpText}
             </BubbleText>
           </View>
           <ComicButton face="#FFD21F" edge="#D9A400" radius={28} depth={5} accessibilityLabel="Hint" onPress={askHint} faceStyle={styles.round}>

@@ -11,6 +11,7 @@
     "expo": "~57.0.27",
     "expo-asset": "~57.0.19",
     "expo-audio": "~57.0.5",
+    "expo-build-properties": "~57.0.22",
     "expo-constants": "~57.0.21",
     "expo-font": "~57.0.4",
     "expo-haptics": "~57.0.3",
@@ -54,7 +55,8 @@
     "sounds": "node scripts/generate-sounds.mjs",
     "icons": "python3 scripts/art/make_icons.py",
     "solutions": "tsx scripts/store-handmade-solutions.ts",
-    "check:lock": "npm ci --include=dev --dry-run --ignore-scripts && npx -y npm@10 ci --include=dev --dry-run --ignore-scripts"
+    "check:lock": "npm ci --include=dev --dry-run --ignore-scripts && npx -y npm@10 ci --include=dev --dry-run --ignore-scripts",
+    "fix:lock": "npx -y npm@10 install --package-lock-only --ignore-scripts"
   },
   "private": true,
   "jest": {

@@ -23,7 +23,7 @@ const HANDMADE: LevelData[] = [
     id: 1,
     name: 'First Steps',
     mode: 'walk',
-    intro: 'Swipe on the maze to walk. Grab the star, then jump into the glowing portal!',
+    intro: 'Swipe on the maze to walk. Follow the hand! Grab the star, then jump into the glowing portal.',
     grid: [
       'S....',
       '.##..',
@@ -38,6 +38,7 @@ const HANDMADE: LevelData[] = [
     id: 2,
     name: 'Star Trail',
     mode: 'walk',
+    intro: 'Swipe again and again to run along the path. Find both stars!',
     grid: [
       'S#...',
       '.#.#.',
@@ -52,6 +53,7 @@ const HANDMADE: LevelData[] = [
     id: 3,
     name: 'Forest Path',
     mode: 'walk',
+    intro: 'New trick: swipe and keep your finger down to run fast!',
     grid: [
       'S....',
       '###..',
