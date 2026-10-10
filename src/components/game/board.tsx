@@ -1,0 +1,530 @@
+import { memo, useEffect, type ReactNode } from 'react';
+import { Image, StyleSheet, View, type ImageSourcePropType } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+  FlipOutYLeft,
+  type SharedValue,
+} from 'react-native-reanimated';
+
+import { keyCollect, starCollect } from '@/components/animations';
+import { Avatar } from '@/components/avatar';
+import {
+  allStarsMask,
+  isCrackBroken,
+  isDoorLocked,
+  isGateClosed,
+  isKeyTaken,
+  isStarCollected,
+  spikesUpNext,
+} from '@/game/engine';
+import type { Skin } from '@/game/skins';
+import {
+  DIRECTIONS,
+  type Bee,
+  type Crate,
+  type Direction,
+  type GameState,
+  type Level,
+  type PathStep,
+  type Position,
+} from '@/game/types';
+
+import { BLOCK_RATIO, PAD_TILES, SPRITES, SWIRL_TILES, TILES } from './tile-images';
+
+/** Milliseconds per tile when walking / sliding. */
+export const STEP_MS = { walk: 130, gravity: 70 } as const;
+const TELEPORT_MS = 140;
+
+/** Long slides speed up so no single move animates for more than ~1.2s. */
+function stepMs(path: PathStep[], mode: 'walk' | 'gravity'): number {
+  return Math.min(STEP_MS[mode], 1200 / Math.max(1, path.length));
+}
+
+/** How long the hero animation for a path takes, so the UI can wait before celebrating. */
+export function pathDuration(path: PathStep[], mode: 'walk' | 'gravity'): number {
+  const step = stepMs(path, mode);
+  return path.reduce((ms, p) => ms + (p.teleport ? TELEPORT_MS * 2 : p.jump ? step * 2 : step), 0);
+}
+
+export type LastMove = { seq: number; dir: Direction; path: PathStep[]; from: Position; facingLeft: boolean };
+
+type Props = {
+  level: Level;
+  state: GameState;
+  tile: number;
+  skin: Skin;
+  lastMove: LastMove | null;
+  reduceMotion: boolean;
+  celebrating: boolean;
+  /** Lets screen-reader users move without swiping. */
+  onMove?: (dir: Direction) => void;
+};
+
+const A11Y_ACTIONS = DIRECTIONS.map((d) => ({ name: d, label: `Move ${d}` }));
+
+/** The block that stands on a cell right now, or null for open water / a broken crack. */
+function blockFor(level: Level, state: GameState, row: number, col: number, goalActive: boolean): ImageSourcePropType | null {
+  const ch = level.grid[row][col];
+  switch (ch) {
+    case '#': {
+      // Obstacles are boulders, bushes and trees sitting on grass.
+      const v = (row * 5 + col * 3) % 7;
+      return v < 3 ? TILES.wallRock : v < 5 ? TILES.wallBush : v < 6 ? TILES.wallTree : TILES.wall;
+    }
+    case '~':
+      return null;
+    case 'c':
+      return isCrackBroken(level, state, row, col) ? null : TILES.crack;
+    case 'I':
+      return TILES.ice;
+    case '!':
+      return spikesUpNext(state) ? TILES.spikesUp : TILES.spikesDown;
+    case 'J':
+      return TILES.spring;
+    case 'G':
+      return goalActive ? TILES.goalOn : TILES.goalOff;
+    case 'b':
+      return state.gatesFlipped ? TILES.buttonDown : TILES.buttonUp;
+    case 'X':
+    case 'x':
+      return isGateClosed(level, state, row, col) ? TILES.gateClosed : TILES.gateOpen;
+    default:
+      if (ch in PAD_TILES) return PAD_TILES[ch];
+      if (ch in SWIRL_TILES) return SWIRL_TILES[ch];
+      // Mostly lush grass, with sandy path blocks mixed in.
+      if ((row * 3 + col * 5) % 4 === 0) return (row + col) % 2 === 0 ? TILES.floorA : TILES.floorB;
+      return [TILES.grass0, TILES.grass1, TILES.grass2][(row * 7 + col * 11) % 3];
+  }
+}
+
+/**
+ * Blocks are drawn row by row so each row's top covers the cliff side of the row above;
+ * the sides only show where the next row is open water, like islands in a lake.
+ */
+type TerrainProps = {
+  level: Level;
+  tile: number;
+  reduceMotion: boolean;
+  goalActive: boolean;
+  // Only the bits of game state that change how tiles look, so moving the hero
+  // doesn't redraw ~100 block images.
+  cracksBroken: number;
+  doorsOpened: number;
+  gatesFlipped: boolean;
+  spikesUp: boolean;
+};
+
+const Terrain = memo(function Terrain({ level, tile, reduceMotion, goalActive, cracksBroken, doorsOpened, gatesFlipped, spikesUp }: TerrainProps) {
+  const state = { cracksBroken, doorsOpened, gatesFlipped, moves: spikesUp ? 2 : 0 } as GameState;
+  const h = tile * BLOCK_RATIO;
+  const cells: ReactNode[] = [];
+  level.grid.forEach((line, row) => {
+    for (let col = 0; col < line.length; col++) {
+      const pos = { position: 'absolute' as const, left: col * tile, top: row * tile, width: tile, height: h };
+      const src = blockFor(level, state, row, col, goalActive);
+      if (src) cells.push(<Image key={`${row}-${col}`} source={src} style={pos} fadeDuration={0} />);
+      else if (line[col] === '~' && (row + col * 2) % 3 !== 1) {
+        // A lily pad floating in the gap (just decoration — water still blocks).
+        cells.push(
+          <Image
+            key={`lily-${row}-${col}`}
+            source={SPRITES.lily}
+            style={{ position: 'absolute', left: col * tile + tile * 0.12, top: row * tile + tile * 0.25, width: tile * 0.76, height: tile * 0.76 }}
+            fadeDuration={0}
+          />,
+        );
+      }
+      if (line[col] === 'D' && isDoorLocked(level, state, row, col)) {
+        cells.push(
+          <Animated.View key={`door-${row}-${col}`} style={pos} exiting={reduceMotion ? undefined : FlipOutYLeft.duration(380)}>
+            <Image source={TILES.door} style={styles.fill} fadeDuration={0} />
+          </Animated.View>,
+        );
+      }
+    }
+  });
+  return <>{cells}</>;
+});
+
+/** Floats gently up and down while swaying like it's hanging in the breeze. */
+function Bobbing({ children, bob, phase, tile }: { children: ReactNode; bob: SharedValue<number>; phase: number; tile: number }) {
+  const style = useAnimatedStyle(() => {
+    const t = bob.value * Math.PI * 2 + phase;
+    return { transform: [{ translateY: Math.sin(t) * tile * 0.06 }, { rotate: `${Math.cos(t) * 7}deg` }] };
+  });
+  return <Animated.View style={style}>{children}</Animated.View>;
+}
+
+/** Once every star is collected, the portal glows and sparkles orbit around it. */
+function GoalGlow({ bob, tile, active }: { bob: SharedValue<number>; tile: number; active: boolean }) {
+  const glow = useAnimatedStyle(() => ({ opacity: active ? 0.35 + Math.sin(bob.value * Math.PI * 2) * 0.25 : 0 }));
+  const orbit = useAnimatedStyle(() => ({ opacity: active ? 1 : 0, transform: [{ rotate: `${bob.value * 360}deg` }] }));
+  const dot = tile * 0.14;
+  return (
+    <>
+      <Animated.View pointerEvents="none" style={[styles.glow, { borderRadius: tile * 0.3 }, glow]} />
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, orbit]}>
+        {[0, 90, 180, 270].map((deg) => (
+          <View
+            key={deg}
+            style={[
+              styles.sparkle,
+              {
+                width: dot,
+                height: dot,
+                borderRadius: dot / 2,
+                left: tile / 2 - dot / 2 + Math.cos((deg * Math.PI) / 180) * tile * 0.42,
+                top: tile / 2 - dot / 2 + Math.sin((deg * Math.PI) / 180) * tile * 0.42,
+              },
+            ]}
+          />
+        ))}
+      </Animated.View>
+    </>
+  );
+}
+
+function AnimatedCrate({ crate, tile, mode, reduceMotion }: { crate: Crate; tile: number; mode: 'walk' | 'gravity'; reduceMotion: boolean }) {
+  const x = useSharedValue(crate.col * tile);
+  const y = useSharedValue(crate.row * tile);
+  const wobble = useSharedValue(0);
+
+  useEffect(() => {
+    const tx = crate.col * tile;
+    const ty = crate.row * tile;
+    if (reduceMotion) {
+      x.set(tx);
+      y.set(ty);
+      return;
+    }
+    const tiles = Math.max(Math.abs(tx - x.value), Math.abs(ty - y.value)) / tile;
+    const duration = Math.max(1, tiles) * STEP_MS[mode];
+    x.set(withTiming(tx, { duration, easing: Easing.out(Easing.quad) }));
+    y.set(withTiming(ty, { duration, easing: Easing.out(Easing.quad) }));
+    // Thunk! The crate rocks when it lands.
+    wobble.set(
+      withSequence(
+        withTiming(0, { duration }),
+        withTiming(7, { duration: 70 }),
+        withTiming(-5, { duration: 90 }),
+        withTiming(0, { duration: 120 }),
+      ),
+    );
+  }, [crate.col, crate.row, tile, mode, reduceMotion, x, y, wobble]);
+
+  const style = useAnimatedStyle(() => ({
+    transform: [{ translateX: x.value }, { translateY: y.value }, { rotate: `${wobble.value}deg` }],
+  }));
+  return (
+    <Animated.View style={[styles.cell, style]}>
+      <Image source={SPRITES.crate} style={{ width: tile, height: tile, marginTop: -tile * 0.1 }} fadeDuration={0} />
+    </Animated.View>
+  );
+}
+
+/** A bee buzzing along its lane: glides tile to tile, bobbing and facing where it flies. */
+function AnimatedBee({ bee, tile, reduceMotion, bob }: { bee: Bee; tile: number; reduceMotion: boolean; bob: SharedValue<number> }) {
+  const x = useSharedValue(bee.col * tile);
+
+  useEffect(() => {
+    x.set(reduceMotion ? bee.col * tile : withTiming(bee.col * tile, { duration: 260, easing: Easing.inOut(Easing.quad) }));
+  }, [bee.col, tile, reduceMotion, x]);
+
+  const style = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: x.value },
+      { translateY: bee.row * tile - tile * 0.18 + Math.sin(bob.value * Math.PI * 6) * tile * 0.06 },
+      { rotate: `${Math.sin(bob.value * Math.PI * 8) * 6}deg` },
+      { scaleX: bee.dir === 1 ? -1 : 1 },
+    ],
+  }));
+  return (
+    <Animated.View style={[styles.cell, style]} pointerEvents="none">
+      <Image source={SPRITES.bee} style={{ width: tile, height: tile }} fadeDuration={0} />
+    </Animated.View>
+  );
+}
+
+function AnimatedHero({
+  state,
+  tile,
+  skin,
+  lastMove,
+  mode,
+  reduceMotion,
+  celebrating,
+  bob,
+}: {
+  state: GameState;
+  tile: number;
+  skin: Skin;
+  lastMove: LastMove | null;
+  mode: 'walk' | 'gravity';
+  reduceMotion: boolean;
+  celebrating: boolean;
+  bob: SharedValue<number>;
+}) {
+  const x = useSharedValue(state.player.col * tile);
+  const y = useSharedValue(state.player.row * tile);
+  const alpha = useSharedValue(1);
+  /** Spin in degrees, used for the teleport twirl. */
+  const spin = useSharedValue(0);
+  /** 0..1 height of the little hop on each walking step. */
+  const hop = useSharedValue(0);
+  /** Lean in degrees while whooshing along in gravity mode. */
+  const lean = useSharedValue(0);
+  const flip = useSharedValue(1);
+
+  // Snap into place when the level restarts or the board is resized.
+  // (The animation effect below runs afterwards and takes over for real moves.)
+  const restarted = lastMove === null;
+  useEffect(() => {
+    for (const v of [x, y, alpha, spin, hop, lean]) cancelAnimation(v);
+    x.set(state.player.col * tile);
+    y.set(state.player.row * tile);
+    alpha.set(1);
+    spin.set(0);
+    hop.set(0);
+    lean.set(0);
+    if (restarted) flip.set(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restarted, tile]);
+
+  useEffect(() => {
+    if (!lastMove) return;
+    flip.set(lastMove.facingLeft ? -1 : 1);
+    const end = lastMove.path[lastMove.path.length - 1];
+    if (reduceMotion || !end) {
+      x.set(state.player.col * tile);
+      y.set(state.player.row * tile);
+      alpha.set(1);
+      spin.set(0);
+      return;
+    }
+    const step = stepMs(lastMove.path, mode);
+    type Key = { v: number; d: number };
+    const xs: Key[] = [];
+    const ys: Key[] = [];
+    const as: Key[] = [];
+    const ss: Key[] = [];
+    const hs: Key[] = [];
+    let cx = lastMove.from.col * tile;
+    let cy = lastMove.from.row * tile;
+    let turns = 0;
+    for (const p of lastMove.path) {
+      if (p.teleport) {
+        // twirl away, reappear at the twin swirl, twirl back in
+        turns += 360;
+        xs.push({ v: cx, d: TELEPORT_MS }, { v: p.col * tile, d: 0 }, { v: p.col * tile, d: TELEPORT_MS });
+        ys.push({ v: cy, d: TELEPORT_MS }, { v: p.row * tile, d: 0 }, { v: p.row * tile, d: TELEPORT_MS });
+        as.push({ v: 0, d: TELEPORT_MS }, { v: 0, d: 0 }, { v: 1, d: TELEPORT_MS });
+        ss.push({ v: turns - 180, d: TELEPORT_MS }, { v: turns - 180, d: 0 }, { v: turns, d: TELEPORT_MS });
+        hs.push({ v: 0, d: TELEPORT_MS * 2 });
+      } else if (p.jump) {
+        // Boing! A big arc over the tile in between.
+        xs.push({ v: p.col * tile, d: step * 2 });
+        ys.push({ v: p.row * tile, d: step * 2 });
+        as.push({ v: 1, d: step * 2 });
+        ss.push({ v: turns, d: step * 2 });
+        hs.push({ v: 3, d: step }, { v: 0, d: step });
+      } else {
+        xs.push({ v: p.col * tile, d: step });
+        ys.push({ v: p.row * tile, d: step });
+        as.push({ v: 1, d: step });
+        ss.push({ v: turns, d: step });
+        // A little hop for a single step; ice/pad chains glide instead of bouncing every tile.
+        if (mode === 'walk' && lastMove.path.length === 1) hs.push({ v: 1, d: step / 2 }, { v: 0, d: step / 2 });
+        else hs.push({ v: 0, d: step });
+      }
+      cx = p.col * tile;
+      cy = p.row * tile;
+    }
+    // Glide at constant speed between tiles and only ease out at the very end, so long
+    // slides read as one smooth motion instead of stop-start steps.
+    const seq = (keys: Key[], last = Easing.out(Easing.quad)) =>
+      withSequence(...keys.map((k, i) => withTiming(k.v, { duration: k.d, easing: i === keys.length - 1 ? last : Easing.linear })));
+    // Start from wherever the hero is right now (no snapping back if the last move was still animating).
+    spin.set(0);
+    x.set(seq(xs));
+    y.set(seq(ys));
+    alpha.set(seq(as));
+    spin.set(seq(ss));
+    hop.set(withSequence(...hs.map((k) => withTiming(k.v, { duration: k.d, easing: Easing.out(Easing.quad) }))));
+
+    if (mode === 'gravity') {
+      // Lean into horizontal slides, then rock back upright when stopping.
+      const target = lastMove.dir === 'right' ? 12 : lastMove.dir === 'left' ? -12 : 0;
+      const total = pathDuration(lastMove.path, mode);
+      lean.set(
+        withSequence(
+          withTiming(target, { duration: 90 }),
+          withTiming(target, { duration: Math.max(0, total - 90) }),
+          withTiming(-target * 0.5, { duration: 110 }),
+          withTiming(0, { duration: 160, easing: Easing.out(Easing.back(3)) }),
+        ),
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastMove?.seq]);
+
+  const style = useAnimatedStyle(() => {
+    const party = celebrating ? Math.sin(bob.value * Math.PI * 4) : 0;
+    return {
+      opacity: alpha.value,
+      transform: [
+        { translateX: x.value },
+        { translateY: y.value - hop.value * tile * 0.22 - (celebrating ? Math.abs(party) * tile * 0.25 : 0) },
+        { rotate: `${spin.value + lean.value + party * 10}deg` },
+        { scaleX: flip.value },
+      ],
+    };
+  });
+
+  return (
+    <Animated.View style={[styles.cell, style]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={[styles.heroGlow, { width: tile * 0.9, height: tile * 0.9, left: tile * 0.05, top: tile * 0.08, borderRadius: tile * 0.2 }]} />
+      <View style={{ padding: tile * 0.08, marginTop: -tile * 0.12 }}>
+        <Avatar skin={skin} size={tile * 0.84} />
+      </View>
+    </Animated.View>
+  );
+}
+
+export function Board({ level, state, tile, skin, lastMove, reduceMotion, celebrating, onMove }: Props) {
+  const bob = useSharedValue(0);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      cancelAnimation(bob);
+      bob.set(0);
+      return;
+    }
+    bob.set(withRepeat(withTiming(1, { duration: 1600, easing: Easing.linear }), -1, false));
+    return () => cancelAnimation(bob);
+  }, [reduceMotion, bob]);
+
+  const goalActive = state.starsCollected === allStarsMask(level);
+  const items: ReactNode[] = [];
+  const sprite = tile * 0.8;
+
+  level.grid.forEach((line, row) => {
+    [...line].forEach((ch, col) => {
+      const key = `${row}-${col}`;
+      const pos = {
+        position: 'absolute' as const,
+        left: col * tile + (tile - sprite) / 2,
+        top: row * tile + (tile - sprite) / 2 - tile * 0.1,
+        width: sprite,
+        height: sprite,
+      };
+      if (ch === '*' && !isStarCollected(level, state, row, col)) {
+        items.push(
+          <Animated.View key={key} style={pos} exiting={reduceMotion ? undefined : starCollect}>
+            <Bobbing bob={bob} phase={(row + col) * 0.8} tile={tile}>
+              <Image source={SPRITES.star} style={{ width: sprite, height: sprite }} fadeDuration={0} />
+            </Bobbing>
+          </Animated.View>,
+        );
+      } else if (ch === 'k' && !isKeyTaken(level, state, row, col)) {
+        items.push(
+          <Animated.View key={key} style={pos} exiting={reduceMotion ? undefined : keyCollect}>
+            <Bobbing bob={bob} phase={(row + col) * 0.8} tile={tile}>
+              <Image source={SPRITES.key} style={{ width: sprite, height: sprite }} fadeDuration={0} />
+            </Bobbing>
+          </Animated.View>,
+        );
+      } else if (ch === 'G') {
+        items.push(
+          <View key={key} style={{ position: 'absolute', left: col * tile, top: row * tile, width: tile, height: tile }} pointerEvents="none">
+            <GoalGlow bob={bob} tile={tile} active={goalActive && !reduceMotion} />
+          </View>,
+        );
+      }
+    });
+  });
+
+  return (
+    <View
+      style={[styles.board, { width: tile * level.cols, height: tile * (level.rows + BLOCK_RATIO - 1) }]}
+      accessible
+      accessibilityLabel={describeBoard(level, state)}
+      accessibilityHint="Swipe up, down, left or right to move"
+      accessibilityActions={A11Y_ACTIONS}
+      onAccessibilityAction={(e) => onMove?.(e.nativeEvent.actionName as Direction)}>
+      <Terrain
+        level={level}
+        tile={tile}
+        reduceMotion={reduceMotion}
+        goalActive={goalActive}
+        cracksBroken={state.cracksBroken}
+        doorsOpened={state.doorsOpened}
+        gatesFlipped={state.gatesFlipped}
+        spikesUp={spikesUpNext(state)}
+      />
+      {items}
+      {state.crates.map((c) => (
+        <AnimatedCrate key={c.id} crate={c} tile={tile} mode={level.mode} reduceMotion={reduceMotion} />
+      ))}
+      {state.bees.map((b) => (
+        <AnimatedBee key={b.id} bee={b} tile={tile} reduceMotion={reduceMotion} bob={bob} />
+      ))}
+      <AnimatedHero
+        state={state}
+        tile={tile}
+        skin={skin}
+        lastMove={lastMove}
+        mode={level.mode}
+        reduceMotion={reduceMotion}
+        celebrating={celebrating}
+        bob={bob}
+      />
+    </View>
+  );
+}
+
+function describeBoard(level: Level, state: GameState): string {
+  const left = level.stars.length - countCollected(level, state);
+  return `Maze, ${level.rows} by ${level.cols}. You are at row ${state.player.row + 1}, column ${state.player.col + 1}. ${
+    left === 0 ? 'All stars collected, go to the portal.' : `${left} star${left === 1 ? '' : 's'} left.`
+  }`;
+}
+
+function countCollected(level: Level, state: GameState): number {
+  return level.stars.filter((s) => isStarCollected(level, state, s.row, s.col)).length;
+}
+
+const styles = StyleSheet.create({
+  board: {
+    position: 'relative',
+  },
+  fill: { width: '100%', height: '100%' },
+  heroGlow: {
+    position: 'absolute',
+    backgroundColor: 'rgba(255,244,170,0.7)',
+  },
+  glow: {
+    position: 'absolute',
+    left: '12%',
+    top: '12%',
+    right: '12%',
+    bottom: '12%',
+    backgroundColor: '#E6FCFF',
+  },
+  sparkle: {
+    position: 'absolute',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#1E9FE8',
+  },
+  cell: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+  },
+});

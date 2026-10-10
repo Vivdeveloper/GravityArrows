@@ -1,65 +1,54 @@
-/**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://reactnativeunistyles.vercel.app), etc.
- */
-
-import '@/global.css';
-
-import { Platform } from 'react-native';
-
-export const Colors = {
-  light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
-  },
-  dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
-  },
+export const Fonts = {
+  regular: 'Fredoka_500Medium',
+  bold: 'Fredoka_600SemiBold',
+  heavy: 'Fredoka_700Bold',
 } as const;
 
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
-
-export const Fonts = Platform.select({
-  ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
-    sans: 'system-ui',
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
-    serif: 'ui-serif',
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
-    rounded: 'ui-rounded',
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
-    mono: 'ui-monospace',
-  },
-  default: {
-    sans: 'normal',
-    serif: 'serif',
-    rounded: 'normal',
-    mono: 'monospace',
-  },
-  web: {
-    sans: 'var(--font-display)',
-    serif: 'var(--font-serif)',
-    rounded: 'var(--font-rounded)',
-    mono: 'var(--font-mono)',
-  },
-});
-
-export const Spacing = {
-  half: 2,
-  one: 4,
-  two: 8,
-  three: 16,
-  four: 24,
-  five: 32,
-  six: 64,
+export const Palette = {
+  skyTop: '#3FA9F5',
+  skyBottom: '#BDE9FF',
+  grass: '#62C83E',
+  grassDark: '#3E9B2A',
+  dirt: '#B5793F',
+  dirtDark: '#8A5528',
+  water: '#4FC3F7',
+  waterDark: '#2196D9',
+  ink: '#1D3557',
+  inkSoft: '#46597A',
+  cream: '#FFF8E7',
+  creamDark: '#EADBB8',
+  white: '#FFFFFF',
+  outline: '#173B6C',
+  gold: '#FFC93C',
+  goldDark: '#E09A12',
+  blue: '#2F8CEB',
+  blueDark: '#1C62B8',
+  red: '#F0533F',
+  redDark: '#B8352A',
+  green: '#4CC94C',
+  greenDark: '#2E9433',
+  purple: '#8E5CF0',
+  purpleDark: '#6438C2',
+  orange: '#FF9F2E',
+  orangeDark: '#D9741A',
+  pink: '#FF5FA8',
+  pinkDark: '#D33D84',
+  locked: '#9AA6B8',
+  lockedDark: '#6F7B8E',
+  portal: '#5CE1FF',
 } as const;
 
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
-export const MaxContentWidth = 800;
+export type ButtonColor = 'blue' | 'red' | 'green' | 'purple' | 'orange' | 'pink' | 'gold' | 'locked';
+
+export const ButtonColors: Record<ButtonColor, { face: string; edge: string; text: string }> = {
+  blue: { face: Palette.blue, edge: Palette.blueDark, text: Palette.white },
+  red: { face: Palette.red, edge: Palette.redDark, text: Palette.white },
+  green: { face: Palette.green, edge: Palette.greenDark, text: Palette.white },
+  purple: { face: Palette.purple, edge: Palette.purpleDark, text: Palette.white },
+  orange: { face: Palette.orange, edge: Palette.orangeDark, text: Palette.white },
+  pink: { face: Palette.pink, edge: Palette.pinkDark, text: Palette.white },
+  gold: { face: Palette.gold, edge: Palette.goldDark, text: Palette.ink },
+  locked: { face: Palette.locked, edge: Palette.lockedDark, text: Palette.white },
+};
+
+export const MaxContentWidth = 520;

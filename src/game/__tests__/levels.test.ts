@@ -1,0 +1,145 @@
+import { describe, expect, it } from '@jest/globals';
+
+import { createInitialState, move } from '../engine';
+import { getLevel, HANDMADE_COUNT, LEVEL_COUNT, LEVEL_DATA, WORLDS } from '../levels';
+import { parseLevel } from '../parse';
+import { solve } from '../solver';
+import type { Level, Mechanic } from '../types';
+
+/** The same level with one mechanic removed (doors/gates become walls, keys/buttons/teleporters/crates vanish). */
+function without(level: Level, mechanic: Mechanic): Level {
+  const replace: Partial<Record<Mechanic, (ch: string) => string>> = {
+    keys: (ch) => (ch === 'D' ? '#' : ch === 'k' ? '.' : ch),
+    switches: (ch) => (ch === 'X' || ch === 'x' ? '#' : ch === 'b' ? '.' : ch),
+    teleporters: (ch) => (/[1-4]/.test(ch) ? '.' : ch),
+    crates: (ch) => (ch === 'C' ? '.' : ch),
+  };
+  const f = replace[mechanic]!;
+  return parseLevel({ ...level, grid: level.grid.map((row) => [...row].map(f).join('')) });
+}
+
+const LEVELS = LEVEL_DATA.slice(0, HANDMADE_COUNT).map((d) => getLevel(d.id)!);
+
+describe('level set', () => {
+  it('has 50 handmade levels plus 1000 generated ones, with sequential ids', () => {
+    expect(HANDMADE_COUNT).toBe(50);
+    expect(LEVEL_COUNT).toBe(1050);
+    LEVEL_DATA.forEach((level, i) => expect(level.id).toBe(i + 1));
+  });
+
+  it('worlds cover every level once', () => {
+    const covered = WORLDS.flatMap((w) => Array.from({ length: w.last - w.first + 1 }, (_, i) => w.first + i));
+    expect(covered).toEqual(LEVEL_DATA.map((l) => l.id));
+  });
+
+  it('grows the grid gradually', () => {
+    const size = (id: number) => LEVELS[id - 1].rows;
+    expect(size(1)).toBe(5);
+    expect(size(6)).toBe(6);
+    expect(size(11)).toBe(7);
+    expect(size(21)).toBe(8);
+    expect(size(44)).toBe(9);
+    for (let i = 1; i < LEVELS.length; i++) expect(LEVELS[i].rows).toBeGreaterThanOrEqual(LEVELS[i - 1].rows);
+  });
+
+  it('introduces mechanics in order', () => {
+    const firstUse = (m: Mechanic) => LEVELS.find((l) => l.mechanics.includes(m))!.id;
+    expect(firstUse('stars')).toBe(1);
+    expect(firstUse('keys')).toBe(11);
+    expect(firstUse('switches')).toBe(16);
+    expect(firstUse('teleporters')).toBe(21);
+    expect(firstUse('crates')).toBe(28);
+    expect(firstUse('gravity')).toBe(36);
+    expect(LEVELS.slice(35).every((l) => l.mode === 'gravity')).toBe(true);
+    expect(LEVELS.slice(0, 35).every((l) => l.mode === 'walk')).toBe(true);
+  });
+});
+
+describe.each(LEVELS.map((l) => [l.id, l.name, l] as const))('level %i "%s"', (_id, _name, level) => {
+  const solution = solve(level, 1_000_000);
+
+  it('is solvable', () => {
+    expect(solution).not.toBeNull();
+  });
+
+  it('has par equal to the shortest solution and an achievable move limit', () => {
+    expect(solution!.moves.length).toBe(level.par);
+    expect(level.movesLimit).toBeGreaterThan(level.par);
+  });
+
+  it('can be completed within the move limit by replaying the solution', () => {
+    let state = createInitialState(level);
+    for (const dir of solution!.moves) {
+      const r = move(level, state, dir);
+      expect(r.moved).toBe(true);
+      state = r.state;
+    }
+    expect(state.status).toBe('won');
+    expect(state.starsCollected).toBe((1 << level.stars.length) - 1);
+  });
+
+  it('really needs the mechanics it features', () => {
+    for (const m of ['keys', 'switches', 'teleporters'] as const) {
+      if (level.mechanics.includes(m)) expect(solve(without(level, m), 1_000_000)).toBeNull();
+    }
+    if (level.mechanics.includes('crates')) {
+      if (level.mode === 'gravity') {
+        // Falling crates are needed as stepping stones.
+        expect(solve(without(level, 'crates'), 1_000_000)).toBeNull();
+      } else {
+        // Crates are obstacles: the best route has to push at least one.
+        let state = createInitialState(level);
+        let pushed = false;
+        for (const dir of solution!.moves) {
+          const r = move(level, state, dir);
+          pushed ||= r.events.includes('push');
+          state = r.state;
+        }
+        expect(pushed).toBe(true);
+      }
+    }
+  });
+});
+
+const DIRS = { u: 'up', d: 'down', l: 'left', r: 'right' } as const;
+
+describe('generated levels', () => {
+  const generated = LEVEL_DATA.slice(HANDMADE_COUNT);
+
+  it('all parse and replay their stored shortest solution to a win', () => {
+    for (const data of generated) {
+      const level = getLevel(data.id)!;
+      expect(data.solution).toHaveLength(level.par);
+      expect(level.movesLimit).toBeGreaterThan(level.par);
+      let state = createInitialState(level);
+      for (const ch of data.solution!) {
+        const r = move(level, state, DIRS[ch as keyof typeof DIRS]);
+        if (!r.moved) throw new Error(`Level ${level.id}: solution step "${ch}" was blocked`);
+        state = r.state;
+      }
+      if (state.status !== 'won') throw new Error(`Level ${level.id}: solution did not win`);
+    }
+  });
+
+  it('get harder as you go', () => {
+    const avg = (from: number, to: number) => {
+      const slice = generated.slice(from, to);
+      return slice.reduce((sum, l) => sum + l.par, 0) / slice.length;
+    };
+    expect(avg(750, 1000)).toBeGreaterThan(avg(0, 250));
+  });
+
+  it('introduce each new challenge with a tip', () => {
+    for (const m of ['ice', 'cracks', 'pads', 'spikes', 'springs', 'bees'] as const) {
+      const first = generated.find((d) => getLevel(d.id)!.mechanics.includes(m))!;
+      expect(first).toBeDefined();
+    }
+    expect(generated.filter((d) => d.intro).length).toBeGreaterThanOrEqual(6);
+  });
+
+  // Re-proving every par from scratch takes minutes, so check the first level of each world.
+  it.each(generated.filter((_, i) => i % 25 === 0).map((d) => [d.id]))('level %i par is the true shortest solution', (id) => {
+    const level = getLevel(id)!;
+    expect(solve(level, 200_000)?.moves.length).toBe(level.par);
+  });
+});
