@@ -53,7 +53,8 @@
     "typecheck": "tsc --noEmit",
     "sounds": "node scripts/generate-sounds.mjs",
     "icons": "python3 scripts/art/make_icons.py",
-    "solutions": "tsx scripts/store-handmade-solutions.ts"
+    "solutions": "tsx scripts/store-handmade-solutions.ts",
+    "check:lock": "npm ci --include=dev --dry-run --ignore-scripts && npx -y npm@10 ci --include=dev --dry-run --ignore-scripts"
   },
   "private": true,
   "jest": {
@@ -62,5 +63,9 @@
       "^@/assets/(.*)$": "<rootDir>/assets/$1",
       "^@/(.*)$": "<rootDir>/src/$1"
     }
+  },
+  "engines": {
+    "node": "24.13.0",
+    "npm": "11.6.2"
   }
 }

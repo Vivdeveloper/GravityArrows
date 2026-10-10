@@ -38,6 +38,8 @@ npx eas-cli@latest build -p android --profile production   # .aab for the store
 npx eas-cli@latest submit -p android --profile production  # upload it (or upload the .aab by hand)
 ```
 
+Before building, run `npm run check:lock` and commit `package-lock.json`. EAS installs with `npm ci` on Node 24.13.0 (pinned in `eas.json`), and a lock file that doesn't match stops the build (see [AGENTS.md](AGENTS.md)).
+
 Release to an **Internal testing** track first to catch crashes before the public launch.
 
 ## Play Console setup (first release)

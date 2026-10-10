@@ -34,6 +34,7 @@ npx eas-cli@latest build -p android --profile development   # cloud
 | `npm run sounds` | Rebuild sound effects and music |
 | `npm run solutions` | Store the shortest routes of the hand-made levels (for instant hints) |
 | `npx expo install <pkg>` | Add a package (always use this, not `npm install <pkg>`) |
+| `npm run check:lock` | Check `package-lock.json` installs cleanly with npm 11 and npm 10, as EAS runs it (run after any package change) |
 
 Run `npm run lint`, `npm run typecheck` and `npm test` before you commit.
 
