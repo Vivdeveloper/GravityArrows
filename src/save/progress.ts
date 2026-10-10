@@ -7,11 +7,16 @@ export type Settings = {
   vibration: boolean;
   /** Turns off sliding/pulsing animations (also honoured automatically when the OS asks for it). */
   reducedMotion: boolean;
+  /** Daytime "come back and play" notifications (see docs/notifications.md). */
+  reminders: boolean;
 };
 
 export type SaveData = {
   version: 1;
-  /** Highest level the player may start. */
+  /**
+   * Highest level the player may start. Can be LEVEL_COUNT + 1 once the last level is beaten,
+   * so levels added in a later app update open straight away. Clamp it before showing it.
+   */
   unlockedLevel: number;
   /** Best 1–3 star rating per level id. */
   levelStars: Record<number, number>;
@@ -22,6 +27,8 @@ export type SaveData = {
   selectedSkin: string;
   /** Level ids whose "new idea" tip has been shown. */
   seenIntros: number[];
+  /** Whether Android's notification permission has been asked for (asked once, after the first level). */
+  remindersAsked: boolean;
   settings: Settings;
 };
 
@@ -32,6 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   music: true,
   vibration: true,
   reducedMotion: false,
+  reminders: true,
 };
 
 export const DEFAULT_SAVE: SaveData = {
@@ -43,6 +51,7 @@ export const DEFAULT_SAVE: SaveData = {
   ownedSkins: FREE_SKIN_IDS,
   selectedSkin: 'leo',
   seenIntros: [],
+  remindersAsked: false,
   settings: DEFAULT_SETTINGS,
 };
 
@@ -59,7 +68,7 @@ export function applyLevelResult(save: SaveData, levelId: number, stars: number,
   const bestStars = Math.max(previousStars, stars);
   const coinsEarned = (bestStars - previousStars) * COINS_PER_STAR;
   const previousBest = save.bestMoves[levelId];
-  const nextUnlocked = Math.min(LEVEL_COUNT, Math.max(save.unlockedLevel, levelId + 1));
+  const nextUnlocked = Math.min(LEVEL_COUNT + 1, Math.max(save.unlockedLevel, levelId + 1));
 
   return {
     save: {
@@ -92,6 +101,12 @@ export function buySkin(save: SaveData, skinId: string): SaveData | null {
   };
 }
 
+/** Adds bonus coins (e.g. from an opt-in rewarded video). Only whole, positive amounts count. */
+export function addCoins(save: SaveData, amount: number): SaveData {
+  const coins = Math.floor(amount);
+  return coins > 0 ? { ...save, coins: save.coins + coins } : save;
+}
+
 export function selectSkin(save: SaveData, skinId: string): SaveData {
   return save.ownedSkins.includes(skinId) ? { ...save, selectedSkin: skinId } : save;
 }
@@ -121,24 +136,30 @@ export function sanitizeSave(raw: unknown): SaveData {
   const owned = Array.isArray(raw.ownedSkins) ? raw.ownedSkins.filter((s): s is string => typeof s === 'string' && skinIds.has(s)) : [];
   const ownedSkins = Array.from(new Set([...FREE_SKIN_IDS, ...owned]));
   const selected = typeof raw.selectedSkin === 'string' && ownedSkins.includes(raw.selectedSkin) ? raw.selectedSkin : 'leo';
-  const unlocked = typeof raw.unlockedLevel === 'number' ? Math.floor(raw.unlockedLevel) : 1;
+  const levelStars = numberMap(raw.levelStars, 1, 3);
+  // Older saves capped this at the last level, so also unlock past the highest level ever beaten.
+  const highestBeaten = Math.max(0, ...Object.keys(levelStars).map(Number));
+  const storedUnlocked = typeof raw.unlockedLevel === 'number' && Number.isFinite(raw.unlockedLevel) ? Math.floor(raw.unlockedLevel) : 1;
+  const unlocked = Math.max(storedUnlocked, highestBeaten + 1);
   const settings = isRecord(raw.settings) ? raw.settings : {};
   const flag = (key: keyof Settings) => (typeof settings[key] === 'boolean' ? (settings[key] as boolean) : DEFAULT_SETTINGS[key]);
 
   return {
     version: 1,
-    unlockedLevel: Math.min(LEVEL_COUNT, Math.max(1, unlocked)),
-    levelStars: numberMap(raw.levelStars, 1, 3),
+    unlockedLevel: Math.min(LEVEL_COUNT + 1, Math.max(1, unlocked)),
+    levelStars,
     bestMoves: numberMap(raw.bestMoves, 1, 10_000),
     coins: typeof raw.coins === 'number' && raw.coins >= 0 ? Math.floor(raw.coins) : 0,
     ownedSkins,
     selectedSkin: selected,
     seenIntros: Array.isArray(raw.seenIntros) ? raw.seenIntros.filter((n): n is number => typeof n === 'number') : [],
+    remindersAsked: raw.remindersAsked === true,
     settings: {
       sound: flag('sound'),
       music: flag('music'),
       vibration: flag('vibration'),
       reducedMotion: flag('reducedMotion'),
+      reminders: flag('reminders'),
     },
   };
 }

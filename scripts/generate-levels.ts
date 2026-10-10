@@ -41,13 +41,13 @@ const MIXED: [GameMode, Mechanic[]][] = [
   ['walk', ['pads', 'keys']],
   ['gravity', ['pads']],
   ['walk', ['spikes', 'switches']],
-  ['walk', ['springs', 'teleporters']],
+  ['walk', ['springs', 'keys']],
   ['gravity', ['crates', 'spikes']],
   ['walk', ['bees', 'ice']],
   ['walk', ['cracks', 'pads']],
   ['gravity', ['bees']],
   ['walk', ['keys', 'spikes']],
-  ['walk', ['ice', 'teleporters']],
+  ['walk', ['ice', 'keys']],
   ['gravity', ['cracks', 'pads']],
   ['walk', ['springs', 'cracks']],
   ['walk', ['crates', 'ice']],
@@ -57,7 +57,7 @@ const MIXED: [GameMode, Mechanic[]][] = [
   ['gravity', ['pads', 'crates']],
   ['walk', ['ice', 'spikes', 'keys']],
   ['walk', ['cracks', 'bees']],
-  ['gravity', ['teleporters', 'cracks']],
+  ['gravity', ['crates', 'cracks']],
   ['walk', ['springs', 'bees']],
   ['walk', ['pads', 'cracks', 'switches']],
   ['gravity', ['bees', 'pads']],
@@ -67,17 +67,17 @@ const MIXED: [GameMode, Mechanic[]][] = [
   ['walk', ['bees', 'spikes']],
   ['walk', ['springs', 'ice', 'keys']],
   ['gravity', ['crates', 'bees']],
-  ['walk', ['teleporters', 'pads', 'cracks']],
+  ['walk', ['keys', 'pads', 'cracks']],
   ['walk', ['ice', 'bees', 'springs']],
   ['gravity', ['spikes', 'pads', 'keys']],
-  ['walk', ['cracks', 'spikes', 'teleporters']],
+  ['walk', ['cracks', 'spikes', 'keys']],
 ];
 
 export const WORLD_NAMES = [
   'Ice Rink', 'Crumble Cliffs', 'Arrow Alley', 'Spike Garden', 'Spring Meadow', 'Bee Hive',
   'Frosty Ford', 'Treasure Trail', 'Windy Heights', 'Thorny Thicket', 'Bouncy Bay', 'Cloud Crates',
   'Honey Lake', 'Wobbly Bridge', 'Rocket Ridge', 'Key Kingdom', 'Glacier Gate', 'Pebble Peaks',
-  'Bumble Bluffs', 'Prickle Palace', 'Swirl Springs', 'Candy Cove', 'Drift Dunes', 'Echo Isles',
+  'Bumble Bluffs', 'Prickle Palace', 'Sunny Springs', 'Candy Cove', 'Drift Dunes', 'Echo Isles',
   'Frozen Falls', 'Buzzing Brook', 'Moonlit Maze', 'Pinwheel Plains', 'Snowball Summit', 'Lantern Lagoon',
   'Rainbow Reef', 'Starlight Steps', 'Thunder Tops', 'Whirlwind Woods', 'Crystal Crags', 'Dragon Dunes',
   'Galaxy Gardens', 'Mystic Marsh', 'Volcano Vale', 'Sky Castle',
@@ -145,7 +145,6 @@ export function strip(level: LevelData, mechanic: Mechanic): LevelData {
   const f: Partial<Record<Mechanic, (ch: string) => string>> = {
     keys: (ch) => (ch === 'D' ? '#' : ch === 'k' ? '.' : ch),
     switches: (ch) => (ch === 'X' || ch === 'x' ? '#' : ch === 'b' ? '.' : ch),
-    teleporters: (ch) => (/[1-4]/.test(ch) ? '.' : ch),
     crates: (ch) => (ch === 'C' ? '.' : ch),
     ice: (ch) => (ch === 'I' ? '.' : ch),
     cracks: (ch) => (ch === 'c' ? '.' : ch),
@@ -229,9 +228,6 @@ function build(r: Rand, size: number, theme: Theme, d: number): Grid {
         placeOn(g, r, 'X', int(r, 1, 3));
         placeOn(g, r, 'x', int(r, 0, 2));
         break;
-      case 'teleporters':
-        for (const digit of ['1', '2'].slice(0, int(r, 1, 2))) placeOn(g, r, digit, 2);
-        break;
       case 'crates':
         placeOn(g, r, 'C', int(r, 1, 2));
         break;
@@ -291,7 +287,7 @@ function evaluate(data: LevelData, theme: Theme, lo: number, hi: number): Eval {
       let s = createInitialState(level);
       let pushed = false;
       for (const dir of sol.moves) {
-        const res = move(level, s, dir, { ignoreMoveLimit: true });
+        const res = move(level, s, dir);
         pushed ||= res.events.includes('push');
         s = res.state;
       }

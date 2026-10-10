@@ -39,3 +39,13 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## Documentation
+
+- `README.md` is the only Markdown file at the project root. Keep it short: what the app is, getting started, commands, project structure and a table linking to every guide in `docs/`.
+- Every other Markdown file goes in `docs/`, including this one. Use lowercase kebab-case names (`play-store.md`); `AGENTS.md` is the exception.
+- One topic per file, starting with a single `#` title. Update the guide that already covers a topic instead of making a new one.
+- When you add, rename or remove a file in `docs/`, update the Docs table in `README.md` in the same change.
+- When you change code, scripts or commands that a guide describes, update that guide in the same change. Code comments link to guides by path (for example `see docs/ads.md`); fix those links if a guide moves.
+- Link between guides with relative paths (`[ads.md](ads.md)` inside `docs/`, `[docs/ads.md](docs/ads.md)` from the README).
+- Pointer files in `.claude/`, `.github/` and `.cursor/` only send agents here. Put rules in this file, not in those.

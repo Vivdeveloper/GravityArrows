@@ -1,0 +1,60 @@
+# Firebase
+
+The app is registered in the Firebase project **gravityarrows** as the Android app `com.vivgame.gravityarrows`, and uses **Google Analytics for Firebase** and **Firebase Crashlytics** (React Native Firebase v26).
+
+## Files
+
+| File | What it does |
+|---|---|
+| `google-services.json` | Firebase config from the Firebase console → Project settings → Your apps. `app.json` → `expo.android.googleServicesFile` points to it. |
+| `firebase.json` | Child-safe settings read at build time (see below). |
+| `app.json` → `plugins` | `@react-native-firebase/app`, `analytics` and `crashlytics` config plugins add the Gradle plugins for you. Don't edit Gradle files. |
+| `src/telemetry/firebase.ts` | The only place the app calls Firebase. |
+
+- `package_name` in `google-services.json` must match `expo.android.package`. If you change the package name, add it in the Firebase console and download a fresh file.
+- The `api_key` isn't a secret (it ships in every Android app), but restrict it in Google Cloud console → APIs & Services → Credentials to the Android app.
+- Firebase is native code, so it needs a development or release build, not Expo Go.
+
+## Child-safe settings (`firebase.json`)
+
+Gravity Arrows targets children (Google Play Families Policy, COPPA), so:
+
+- `google_analytics_adid_collection_enabled: false`: never collect the advertising ID. The `AD_ID` permission is also blocked in `app.json`.
+- `google_analytics_ssaid_collection_enabled: false`: no Android device ID.
+- `google_analytics_default_allow_ad_personalization_signals`, `…_ad_storage`, `…_ad_user_data`: all `false`.
+- `google_analytics_automatic_screen_reporting_enabled: false`: only the events below are sent.
+- `crashlytics_auto_collection_enabled: true`: crashes are reported automatically.
+
+In the Firebase console, also:
+
+- Analytics → Admin → Data settings → **Data retention: 2 months** (the privacy policy says so).
+- Analytics → Admin → Data collection: leave **Google signals** and **ads personalisation** off.
+- Project settings → Integrations: don't link AdMob or Google Ads for personalisation.
+
+## What is sent
+
+`src/telemetry/firebase.ts` does nothing in Expo Go, on web, in development or in tests. In release Android builds it sends:
+
+| Event | When | Parameters |
+|---|---|---|
+| `level_start` | A level opens or restarts | `level` |
+| `level_end` | A level is finished | `level`, `success` |
+| `level_result` | A level is finished | `level`, `stars`, `moves`, `hints` |
+| `hint_used` | The hint button is tapped | `level`, `stuck` |
+
+Crashlytics gets uncaught JavaScript and native crashes automatically, the current `level` as a crash attribute, a short log ("Level 12 started"), and save-file errors via `reportError`.
+
+Never send names, free text or anything a child types.
+
+## Where to look
+
+- Firebase console → **Analytics → Events**: level funnel and hint use (events can take up to 24 hours; use DebugView while testing).
+- Firebase console → **Crashlytics**: crashes grouped by error, with the level attribute.
+
+## Privacy and Play Console
+
+Firebase changes the Play Console answers. When you change what's collected, update:
+
+- `store/privacy-policy.html` (then the live page, see [play-store.md](play-store.md)) and `store/privacy-policy-with-ads.html`.
+- The Settings → Privacy text in `src/app/settings.tsx`.
+- The **Data safety** answers in [play-store.md](play-store.md).

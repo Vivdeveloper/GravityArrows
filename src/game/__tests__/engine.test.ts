@@ -77,6 +77,7 @@ describe('stars and the goal', () => {
     ]);
     const early = play(noStarFirst, ['right', 'right']);
     expect(early.state.status).toBe('playing');
+    expect(early.events).toContain('portal-locked');
     const done = play(noStarFirst, ['down', 'up', 'right', 'right']);
     expect(done.state.status).toBe('won');
     expect(done.events).toContain('win');
@@ -111,17 +112,19 @@ describe('restart', () => {
   });
 });
 
-describe('move limit', () => {
-  it('runs out of moves at the limit', () => {
+describe('no move limit', () => {
+  it('keeps playing past the 2-star move count, so a level can never be failed', () => {
     const level = make(['S...*G'], 'walk', 3);
-    const { state, events } = play(level, ['right', 'right', 'right']);
-    expect(state.status).toBe('out-of-moves');
-    expect(events).toContain('out-of-moves');
+    const { state } = play(level, ['right', 'left', 'right', 'left', 'right', 'right']);
+    expect(state.status).toBe('playing');
+    expect(state.moves).toBe(6);
   });
 
-  it('a winning final move beats the limit', () => {
-    const level = make(['S*G'], 'walk', 2);
-    expect(play(level, ['right', 'right']).state.status).toBe('won');
+  it('finishing after many moves still wins with 1 star', () => {
+    const level = make(['S*G'], 'walk', 2, 2);
+    const { state } = play(level, ['right', 'left', 'right', 'right']);
+    expect(state.status).toBe('won');
+    expect(rateMoves(level, state.moves)).toBe(1);
   });
 });
 
@@ -168,23 +171,6 @@ describe('switches and gates', () => {
     expect(state.gatesFlipped).toBe(true);
     expect(move(level, state, 'right').moved).toBe(true);
     expect(move(level, { ...state, player: { row: 1, col: 1 } }, 'right').moved).toBe(false);
-  });
-});
-
-describe('teleporters', () => {
-  it('zaps to the matching teleporter', () => {
-    const level = make([
-      'S1.',
-      '##.',
-      '.1G',
-    ]);
-    const r = move(level, createInitialState(level), 'right');
-    expect(r.events).toContain('teleport');
-    expect(r.state.player).toEqual({ row: 2, col: 1 });
-    expect(r.path).toEqual([
-      { row: 0, col: 1 },
-      { row: 2, col: 1, teleport: true },
-    ]);
   });
 });
 
@@ -262,25 +248,6 @@ describe('gravity mode', () => {
     const r = move(level, createInitialState(level), 'right');
     expect(r.state.crates[0]).toMatchObject({ row: 0, col: 3 });
     expect(r.state.player).toEqual({ row: 0, col: 2 });
-  });
-
-  it('keeps sliding after a teleporter', () => {
-    const level = make([
-      'S1.#',
-      '#..#',
-      '.1.G',
-    ], 'gravity');
-    const r = move(level, createInitialState(level), 'right');
-    expect(r.events).toContain('teleport');
-    expect(r.state.status).toBe('won');
-  });
-
-  it('never hangs on a teleporter loop', () => {
-    // Sliding right: enter the right swirl, pop out of the left one, slide into the right one again...
-    const level = make(['.1S1', '...G'], 'gravity');
-    const r = move(level, createInitialState(level), 'right');
-    expect(r.moved).toBe(true);
-    expect(r.state.status).toBe('playing');
   });
 
   it('walk and gravity rules stay separate', () => {
@@ -398,17 +365,17 @@ describe('level parsing', () => {
   it('rejects broken maps', () => {
     expect(() => make(['..G'])).toThrow(/start/);
     expect(() => make(['S..'])).toThrow(/goal/);
-    expect(() => make(['S1G'])).toThrow(/teleporter/);
+    expect(() => make(['S1G'])).toThrow(/unknown tile/);
     expect(() => make(['S.G', '..'])).toThrow(/row 1/);
     expect(() => make(['S?G'])).toThrow(/unknown tile/);
   });
 
   it('derives start, goal, items and mechanics from the map', () => {
-    const level = make(['S*kD', 'b1X1', 'C~.G']);
+    const level = make(['S*kD', 'b.X.', 'C~.G']);
     expect(level.start).toEqual({ row: 0, col: 0 });
     expect(level.goal).toEqual({ row: 2, col: 3 });
     expect(level.stars).toEqual([{ row: 0, col: 1 }]);
-    expect(level.mechanics).toEqual(['stars', 'water', 'keys', 'switches', 'teleporters', 'crates']);
+    expect(level.mechanics).toEqual(['stars', 'water', 'keys', 'switches', 'crates']);
     expect(make(['SIc>!JBG']).mechanics).toEqual(['ice', 'cracks', 'pads', 'spikes', 'springs', 'bees']);
   });
 });

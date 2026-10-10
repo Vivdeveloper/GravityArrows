@@ -1,11 +1,14 @@
 import { type ReactNode, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
+import { ADS_ENABLED } from '@/ads/config';
 import { CandyButton } from '@/components/candy-button';
-import { MotionIcon, MusicIcon, SoundIcon, TrashIcon, VibrateIcon } from '@/components/icons';
+import { BellIcon, MotionIcon, MusicIcon, SoundIcon, TrashIcon, VibrateIcon } from '@/components/icons';
 import { Panel } from '@/components/panel';
 import { ScreenShell } from '@/components/screen-shell';
 import { Fonts, Palette } from '@/constants/theme';
+import { REMINDER_EVERY_HOURS } from '@/notifications/schedule';
+import { askReminderPermission } from '@/notifications/reminders';
 import { useGame } from '@/save/game-provider';
 import type { Settings } from '@/save/progress';
 
@@ -58,22 +61,45 @@ export default function SettingsScreen() {
             value={save.settings.reducedMotion}
             onChange={set('reducedMotion')}
           />
+          <View style={styles.divider} />
+          <ToggleRow
+            icon={<BellIcon />}
+            label="Play reminders"
+            hint={`A friendly nudge every ${REMINDER_EVERY_HOURS} hours in the daytime`}
+            value={save.settings.reminders}
+            onChange={(on) => {
+              updateSettings({ reminders: on });
+              if (on) askReminderPermission();
+            }}
+          />
         </Panel>
 
         <Panel style={styles.panel}>
           <Text style={styles.sectionTitle}>For grown-ups</Text>
           <Text style={styles.body}>
-            Gravity Arrows has no ads, no purchases and no links. Progress is saved only on this device.
+            {ADS_ENABLED
+              ? 'Gravity Arrows has no purchases, no accounts and no links out of the app. Ads only play when a player chooses to watch a video for coins; they are family-safe and never personalised.'
+              : 'Gravity Arrows has no ads, no purchases, no accounts and no links out of the app.'}
+          </Text>
+          <Text style={styles.sectionTitle}>Privacy</Text>
+          <Text style={styles.body}>
+            {ADS_ENABLED
+              ? 'This game does not collect personal information. It goes online to check Google Play for updates, to send anonymous game statistics and crash reports (Google Firebase) and to load optional videos from Google AdMob, which is told the player is a child: no personalised ads and no advertising ID. Progress is saved only on this device.'
+              : 'This game does not collect personal information. It goes online only to check Google Play for updates and to send anonymous game statistics and crash reports (Google Firebase), which help us fix bugs and improve levels. No advertising ID is used and nothing is used for ads. Stars, coins, skins and settings are saved only on this device and are deleted when the app is removed.'}
           </Text>
           {confirmReset ? (
             <View style={styles.confirm}>
-              <Text style={styles.body}>Erase all stars, coins and skins? This can&apos;t be undone.</Text>
+              <Text style={styles.body}>
+                Erase all stars, coins and skins? This can&apos;t be undone. Press and hold Erase to confirm.
+              </Text>
               <View style={styles.confirmButtons}>
                 <CandyButton color="blue" label="Keep" onPress={() => setConfirmReset(false)} style={{ flex: 1 }} />
+                {/* A long press keeps small children from wiping progress by tapping around. */}
                 <CandyButton
                   color="red"
-                  label="Erase"
-                  onPress={async () => {
+                  label="Hold to erase"
+                  accessibilityHint="Press and hold to erase all progress"
+                  onLongPress={async () => {
                     await resetProgress();
                     setConfirmReset(false);
                   }}

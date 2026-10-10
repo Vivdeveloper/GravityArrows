@@ -27,14 +27,20 @@ function rotated(points: [number, number][], deg: number, cx = 24, cy = 24): str
 
 const ARROW_POINTS: [number, number][] = [[24, 5], [42, 24], [31, 24], [31, 42], [17, 42], [17, 24], [6, 24]];
 
-export function ArrowIcon({ direction, size = 40, color = '#fff' }: IconProps & { direction: Direction }) {
+export function ArrowIcon({
+  direction,
+  size = 40,
+  color = '#fff',
+  stroke = 'rgba(0,0,0,0.18)',
+  strokeWidth = 2,
+}: IconProps & { direction: Direction; stroke?: string; strokeWidth?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 48 48">
       <Path
         d={rotated(ARROW_POINTS, ROTATION[direction])}
         fill={color}
-        stroke="rgba(0,0,0,0.18)"
-        strokeWidth={2}
+        stroke={stroke}
+        strokeWidth={strokeWidth}
         strokeLinejoin="round"
       />
     </Svg>
@@ -261,6 +267,26 @@ export function StopwatchIcon({ size = 28, color = '#fff' }: IconProps) {
       <Path d="M24 28 L24 19" stroke={color} strokeWidth={3.5} strokeLinecap="round" />
       <Path d="M24 28 L31 31" stroke={color} strokeWidth={3} strokeLinecap="round" />
       <Circle cx={24} cy={28} r={2.6} fill={color} />
+    </Svg>
+  );
+}
+
+export function LightbulbIcon({ size = 28, color = '#fff' }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 48 48">
+      <Path d="M24 5 C14 5 9 12 9 19 C9 25 13 28 16 32 L16 35 H32 L32 32 C35 28 39 25 39 19 C39 12 34 5 24 5 Z" fill={color} />
+      <Rect x={17} y={37} width={14} height={4} rx={2} fill={color} />
+      <Rect x={19} y={42} width={10} height={3.5} rx={1.75} fill={color} />
+      <Path d="M18 17 Q19 12 24 11" stroke="rgba(0,0,0,0.18)" strokeWidth={3} strokeLinecap="round" fill="none" />
+    </Svg>
+  );
+}
+
+export function BellIcon({ size = 28, color = '#2F8CEB' }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 48 48">
+      <Path d="M24 6 C16 6 12 12 12 19 V28 L7 35 H41 L36 28 V19 C36 12 32 6 24 6 Z" fill={color} strokeLinejoin="round" />
+      <Circle cx={24} cy={40} r={4.5} fill={color} />
     </Svg>
   );
 }

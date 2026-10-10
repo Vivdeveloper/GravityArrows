@@ -2,11 +2,15 @@ import { Fredoka_500Medium, Fredoka_600SemiBold, Fredoka_700Bold, useFonts } fro
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
-import { AppState } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { initAudio, setMusicPlaying } from '@/audio/feedback';
+import { AnimatedSplash } from '@/components/animated-splash';
+import { UpdateGate } from '@/components/update-gate';
+import { getSkin } from '@/game/skins';
+import { cancelReminders, scheduleReminders } from '@/notifications/reminders';
 import { Palette } from '@/constants/theme';
 import { GameProvider, useGame } from '@/save/game-provider';
 
@@ -36,30 +40,59 @@ function MusicController() {
   return null;
 }
 
-function AppStack() {
-  const { loaded } = useGame();
-  const [fontsLoaded] = useFonts({ Fredoka_500Medium, Fredoka_600SemiBold, Fredoka_700Bold });
-  const ready = loaded && fontsLoaded;
+/** Play reminders: cleared while the game is open, scheduled again when the player leaves. */
+function ReminderController() {
+  const { loaded, save } = useGame();
+  const enabled = save.settings.reminders;
+  const hero = getSkin(save.selectedSkin).name;
+  const level = save.unlockedLevel;
 
   useEffect(() => {
-    if (ready) SplashScreen.hideAsync();
-  }, [ready]);
+    if (!loaded) return;
+    const sync = (state: AppStateStatus) => {
+      if (!enabled || state === 'active') cancelReminders();
+      else scheduleReminders(hero, level);
+    };
+    sync(AppState.currentState);
+    const sub = AppState.addEventListener('change', sync);
+    return () => sub.remove();
+  }, [loaded, enabled, hero, level]);
 
-  if (!ready) return null;
+  return null;
+}
+
+function AppStack() {
+  const { loaded, reduceMotion } = useGame();
+  const [fontsLoaded] = useFonts({ Fredoka_500Medium, Fredoka_600SemiBold, Fredoka_700Bold });
+  const ready = loaded && fontsLoaded;
+  const [splashDone, setSplashDone] = useState(false);
+
+  // The native splash stays up only until the animated one has drawn its first frame.
+  const hideNativeSplash = useCallback(() => SplashScreen.hide(), []);
+  const finishSplash = useCallback(() => setSplashDone(true), []);
 
   return (
     <>
       <StatusBar style="light" />
-      <MusicController />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          animation: 'fade',
-          contentStyle: { backgroundColor: Palette.skyBottom },
-        }}>
-        <Stack.Screen name="index" />
-        <Stack.Screen name="play/[id]" options={{ gestureEnabled: false }} />
-      </Stack>
+      {ready ? (
+        <>
+          <MusicController />
+          <ReminderController />
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              animation: 'fade',
+              contentStyle: { backgroundColor: Palette.skyBottom },
+            }}>
+            <Stack.Screen name="index" />
+            <Stack.Screen name="play/[id]" options={{ gestureEnabled: false }} />
+          </Stack>
+          <UpdateGate />
+        </>
+      ) : null}
+      {splashDone ? null : (
+        <AnimatedSplash ready={ready} reduceMotion={reduceMotion} onShown={hideNativeSplash} onDone={finishSplash} />
+      )}
     </>
   );
 }

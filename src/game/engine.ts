@@ -1,4 +1,4 @@
-import type { Bee, Direction, GameEvent, GameState, Level, MoveResult, PathStep, Position } from './types';
+import type { Bee, Direction, GameEvent, GameState, Level, MoveResult, PathStep } from './types';
 
 export const DELTAS: Record<Direction, readonly [number, number]> = {
   up: [-1, 0],
@@ -9,7 +9,7 @@ export const DELTAS: Record<Direction, readonly [number, number]> = {
 
 export const PAD_DIRECTION: Record<string, Direction> = { '^': 'up', v: 'down', '<': 'left', '>': 'right' };
 
-/** Safety net so teleporter / arrow-pad loops can never hang the game. */
+/** Safety net so arrow-pad loops can never hang the game. */
 const MAX_GRAVITY_TICKS = 256;
 const MAX_CHAIN = 64;
 
@@ -176,21 +176,12 @@ function enter(ctx: Ctx, row: number, col: number, dir: Direction, canPush: bool
       s.gatesFlipped = !s.gatesFlipped;
       events.push('switch');
       break;
-    case '1':
-    case '2':
-    case '3':
-    case '4': {
-      const twin = level.twinOf[row * level.cols + col];
-      const target: Position = { row: Math.floor(twin / level.cols), col: twin % level.cols };
-      s.player = target;
-      path.push({ ...target, teleport: true });
-      events.push('teleport');
-      break;
-    }
     case 'G':
       if (s.starsCollected === allStarsMask(level)) {
         s.status = 'won';
         events.push('win');
+      } else if (!events.includes('portal-locked')) {
+        events.push('portal-locked');
       }
       break;
   }
@@ -210,8 +201,6 @@ function walk(ctx: Ctx, dir: Direction): boolean {
   if (!step(ctx, dir, true)) return false;
   let d = dir;
   for (let i = 0; i < MAX_CHAIN && ctx.s.status === 'playing'; i++) {
-    const last = ctx.path[ctx.path.length - 1];
-    if (last?.teleport) break;
     const ch = ctx.level.grid[ctx.s.player.row][ctx.s.player.col];
     if (ch in PAD_DIRECTION) {
       d = PAD_DIRECTION[ch];
@@ -255,7 +244,7 @@ function fall(ctx: Ctx, dir: Direction): boolean {
         if (step(ctx, heroDir, false)) {
           movedThisTick = true;
           const ch = level.grid[s.player.row][s.player.col];
-          if (ch in PAD_DIRECTION && !ctx.path[ctx.path.length - 1]?.teleport) {
+          if (ch in PAD_DIRECTION) {
             heroDir = PAD_DIRECTION[ch];
             ctx.events.push('pad');
           }
@@ -292,12 +281,8 @@ function moveBees(level: Level, s: GameState) {
   s.bees = next;
 }
 
-export type MoveOptions = {
-  /** The solver explores without a move limit. */
-  ignoreMoveLimit?: boolean;
-};
-
-export function move(level: Level, state: GameState, dir: Direction, options: MoveOptions = {}): MoveResult {
+/** Plays one swipe. There is no move limit: kids can always keep trying until they reach the goal. */
+export function move(level: Level, state: GameState, dir: Direction): MoveResult {
   if (state.status !== 'playing') return { state, moved: false, events: [], path: [] };
 
   const s: GameState = { ...state, player: { ...state.player } };
@@ -310,10 +295,6 @@ export function move(level: Level, state: GameState, dir: Direction, options: Mo
   s.moves += 1;
   if (s.status === 'playing') moveBees(level, s);
   ctx.events.unshift('move');
-  if (s.status === 'playing' && !options.ignoreMoveLimit && s.moves >= level.movesLimit) {
-    s.status = 'out-of-moves';
-    ctx.events.push('out-of-moves');
-  }
   return { state: s, moved: true, events: ctx.events, path: ctx.path };
 }
 

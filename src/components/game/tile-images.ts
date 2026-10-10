@@ -7,12 +7,9 @@ import type { ImageSourcePropType } from 'react-native';
 export const BLOCK_RATIO = 276 / 192;
 
 export const TILES = {
-  floorA: require('@/assets/images/tiles/floor_a.png'),
-  floorB: require('@/assets/images/tiles/floor_b.png'),
   grass0: require('@/assets/images/tiles/grass_0.png'),
   grass1: require('@/assets/images/tiles/grass_1.png'),
   grass2: require('@/assets/images/tiles/grass_2.png'),
-  wall: require('@/assets/images/tiles/wall.png'),
   wallRock: require('@/assets/images/tiles/wall_rock.png'),
   wallBush: require('@/assets/images/tiles/wall_bush.png'),
   wallTree: require('@/assets/images/tiles/wall_tree.png'),
@@ -32,10 +29,8 @@ export const TILES = {
   gateClosed: require('@/assets/images/tiles/gate_closed.png'),
   gateOpen: require('@/assets/images/tiles/gate_open.png'),
   door: require('@/assets/images/tiles/door.png'),
-  swirl1: require('@/assets/images/tiles/swirl_1.png'),
-  swirl2: require('@/assets/images/tiles/swirl_2.png'),
-  swirl3: require('@/assets/images/tiles/swirl_3.png'),
-  swirl4: require('@/assets/images/tiles/swirl_4.png'),
+  /** Seamless water texture (192×192, no cliff) so neighbouring water cells join into one lake. */
+  water: require('@/assets/images/tiles/water.png'),
 } satisfies Record<string, ImageSourcePropType>;
 
 export const SPRITES = {
@@ -44,6 +39,7 @@ export const SPRITES = {
   crate: require('@/assets/images/tiles/crate.png'),
   bee: require('@/assets/images/tiles/bee.png'),
   lily: require('@/assets/images/tiles/lily.png'),
+  lilyPad: require('@/assets/images/tiles/lily_pad.png'),
 } satisfies Record<string, ImageSourcePropType>;
 
 export const SCENERY = {
@@ -55,11 +51,4 @@ export const PAD_TILES: Record<string, ImageSourcePropType> = {
   v: TILES.padDown,
   '<': TILES.padLeft,
   '>': TILES.padRight,
-};
-
-export const SWIRL_TILES: Record<string, ImageSourcePropType> = {
-  '1': TILES.swirl1,
-  '2': TILES.swirl2,
-  '3': TILES.swirl3,
-  '4': TILES.swirl4,
 };

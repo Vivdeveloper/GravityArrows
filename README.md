@@ -1,56 +1,74 @@
-# Welcome to your Expo app 👋
+# Gravity Arrows
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A kid-friendly puzzle game for **Android** (ages 5–10). Swipe or tap arrows to walk the hero, or flip gravity so the hero and every crate slide, and collect the stars on 1000+ levels.
 
-## Get started
+Built with Expo SDK 57, Expo Router and React Native. The web build is only for quick previews.
 
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Getting started
 
 ```bash
-npm run reset-project
+npm install
+npm start            # dev server, then press "a" for Android
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+The app uses native modules that Expo Go doesn't include (for example `expo-in-app-updates`), so use a development build:
 
-### Other setup steps
+```bash
+npx expo run:android                                        # local
+npx eas-cli@latest build -p android --profile development   # cloud
+```
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+`android/` and `ios/` are generated. Don't edit them by hand; change `app.json` or a config plugin in `plugins/` instead.
 
-## Learn more
+### Commands
 
-To learn more about developing your project with Expo, look at the following resources:
+| Command | What it does |
+|---|---|
+| `npm start` | Start the dev server |
+| `npm run android` | Start and open on Android |
+| `npm run web` | Start the web preview |
+| `npm test` | Run the Jest tests (engine, levels, save data) |
+| `npm run lint` | Lint |
+| `npm run typecheck` | Typecheck |
+| `npm run icons` | Rebuild icons, splash and store graphics |
+| `npm run sounds` | Rebuild sound effects and music |
+| `npm run solutions` | Store the shortest routes of the hand-made levels (for instant hints) |
+| `npx expo install <pkg>` | Add a package (always use this, not `npm install <pkg>`) |
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+Run `npm run lint`, `npm run typecheck` and `npm test` before you commit.
 
-## Join the community
+## Project structure
 
-Join our community of developers creating universal apps.
+```
+src/
+  app/              Screens (Expo Router): home, levels, play/[id], skins, settings, how-to-play
+  components/       Shared UI; components/game/ has the board and overlays
+  game/             Engine, solver, level data, skins (no React)
+  save/             Progress saved on the device (AsyncStorage) and the game provider
+  audio/            Sound effects, music and haptics
+  ads/              Rewarded-ad hooks (switched off, see docs/ads.md)
+  update/           Google Play forced updates
+  telemetry/        Firebase Analytics and Crashlytics (no-ops outside release Android builds)
+  notifications/    Local play reminders (see docs/notifications.md)
+  constants/        Theme
+assets/             Images, tiles, avatars and sounds
+scripts/            Level, art and sound generators
+plugins/            Expo config plugins (native debug symbols, no push auto-registration)
+store/              Play Store graphics and privacy policies
+google-services.json  Firebase config for Android (see docs/firebase.md)
+firebase.json     Child-safe Firebase settings (no advertising ID)
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Docs
+
+| Guide | What's in it |
+|---|---|
+| [docs/levels.md](docs/levels.md) | Hand-made and generated levels, regenerating them |
+| [docs/art-and-sound.md](docs/art-and-sound.md) | Scripts that build icons, tiles, skins and sounds |
+| [docs/play-store.md](docs/play-store.md) | Families Policy, building, Play Console setup, updates, crash reports |
+| [docs/play-store-checklist.md](docs/play-store-checklist.md) | Yes/No Google Play compliance checklist to run before every release (Claude Code skill: `play-store-check`) |
+| [docs/ads.md](docs/ads.md) | Kid-safe rewarded-ads design and go-live steps (ads are off) |
+| [docs/firebase.md](docs/firebase.md) | Firebase Analytics and Crashlytics: setup, child-safe settings, events |
+| [docs/notifications.md](docs/notifications.md) | Play reminder notifications: timing, permission, Play policy |
+
+Rules for AI coding agents, including how docs are organised, are in [docs/AGENTS.md](docs/AGENTS.md). Claude Code, GitHub Copilot and Cursor are pointed to it from `.claude/CLAUDE.md`, `.github/copilot-instructions.md` and `.cursor/rules/project.mdc`.

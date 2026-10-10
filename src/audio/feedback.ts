@@ -15,9 +15,7 @@ const SOURCES = {
   key: require('@/assets/sounds/key.wav'),
   door: require('@/assets/sounds/door.wav'),
   switch: require('@/assets/sounds/switch.wav'),
-  teleport: require('@/assets/sounds/teleport.wav'),
   win: require('@/assets/sounds/win.wav'),
-  oops: require('@/assets/sounds/oops.wav'),
   crack: require('@/assets/sounds/crack.wav'),
   boing: require('@/assets/sounds/boing.wav'),
   zip: require('@/assets/sounds/zip.wav'),
@@ -27,8 +25,19 @@ export type SoundName = keyof typeof SOURCES;
 
 const MUSIC_SOURCE = require('@/assets/sounds/music.m4a');
 
-const players = new Map<SoundName, AudioPlayer>();
-let music: AudioPlayer | null = null;
+/** Taps closer together than this are treated as one (no double actions or double sounds). */
+export const TAP_GAP_MS = 450;
+
+/**
+ * Players live on globalThis so a development reload reuses them instead of starting a second
+ * copy of the music (or leaving an old one playing). In release builds this module loads once.
+ */
+type AudioStore = { players: Map<SoundName, AudioPlayer>; music: AudioPlayer | null };
+const store: AudioStore = ((globalThis as { __gravityArrowsAudio?: AudioStore }).__gravityArrowsAudio ??= {
+  players: new Map(),
+  music: null,
+});
+const players = store.players;
 let audioMode: Promise<void> | null = null;
 
 /**
@@ -36,8 +45,31 @@ let audioMode: Promise<void> | null = null;
  * the iPhone's ring/silent switch is on silent (the in-game Sound and Music toggles still apply).
  */
 export function initAudio(): Promise<void> {
-  audioMode ??= setAudioModeAsync({ playsInSilentMode: true, interruptionMode: 'mixWithOthers' }).catch(() => {});
+  audioMode ??= setAudioModeAsync({ playsInSilentMode: true, interruptionMode: 'mixWithOthers' })
+    .catch(() => {})
+    .then(preloadSounds);
   return audioMode;
+}
+
+function playerFor(name: SoundName): AudioPlayer {
+  let player = players.get(name);
+  if (!player) {
+    player = createAudioPlayer(SOURCES[name]);
+    player.volume = 0.8;
+    players.set(name, player);
+  }
+  return player;
+}
+
+/** Loads every effect up front, so the first star or bump of a session doesn't stutter. */
+function preloadSounds() {
+  for (const name of Object.keys(SOURCES) as SoundName[]) {
+    try {
+      playerFor(name);
+    } catch {
+      // A sound that fails to load just stays silent.
+    }
+  }
 }
 
 function ensureAudioMode() {
@@ -48,12 +80,7 @@ export function playSound(name: SoundName, settings: Settings) {
   if (!settings.sound) return;
   try {
     ensureAudioMode();
-    let player = players.get(name);
-    if (!player) {
-      player = createAudioPlayer(SOURCES[name]);
-      player.volume = 0.8;
-      players.set(name, player);
-    }
+    const player = playerFor(name);
     player.seekTo(0).catch(() => {});
     player.play();
   } catch {
@@ -80,15 +107,12 @@ export function playMoveFeedback(events: GameEvent[], mode: 'walk' | 'gravity', 
   if (has('win')) {
     playSound('win', settings);
     buzz('success', settings);
-  } else if (has('out-of-moves')) {
-    playSound('oops', settings);
-    buzz('warning', settings);
+  } else if (has('portal-locked')) {
+    playSound('bump', settings);
+    buzz('light', settings);
   } else if (has('bump')) {
     playSound('bump', settings);
     buzz('medium', settings);
-  } else if (has('teleport')) {
-    playSound('teleport', settings);
-    buzz('light', settings);
   } else if (has('door')) {
     playSound('door', settings);
     buzz('medium', settings);
@@ -126,14 +150,15 @@ export function setMusicPlaying(playing: boolean) {
   try {
     if (playing) {
       ensureAudioMode();
-      if (!music) {
-        music = createAudioPlayer(MUSIC_SOURCE);
-        music.loop = true;
-        music.volume = 0.35;
+      if (!store.music) {
+        store.music = createAudioPlayer(MUSIC_SOURCE);
+        store.music.loop = true;
+        store.music.volume = 0.35;
       }
-      music.play();
+      // Only start it if it isn't already going, so repeated calls never layer the music.
+      if (!store.music.playing) store.music.play();
     } else {
-      music?.pause();
+      store.music?.pause();
     }
   } catch {
     // Ignore audio failures.

@@ -1,24 +1,29 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Image as ExpoImage } from 'expo-image';
-import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { AccessibilityInfo, BackHandler, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { FadeOut } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { playMoveFeedback } from '@/audio/feedback';
+import { panelSlam } from '@/components/animations';
 import { BubbleText } from '@/components/bubble-text';
 import { ComicButton, INK } from '@/components/comic-button';
 import { Board, pathDuration, type LastMove } from '@/components/game/board';
 import { BLOCK_RATIO, SCENERY } from '@/components/game/tile-images';
-import { IntroOverlay, LevelCompleteOverlay, OutOfMovesOverlay, PauseOverlay } from '@/components/game/overlays';
-import { ArrowIcon, FootprintsIcon, KeyIcon, PauseIcon, RestartIcon, StarIcon, StopwatchIcon } from '@/components/icons';
+import { IntroOverlay, LevelCompleteOverlay, PauseOverlay } from '@/components/game/overlays';
+import { ArrowIcon, FootprintsIcon, KeyIcon, LightbulbIcon, PauseIcon, RestartIcon, StarIcon, StopwatchIcon } from '@/components/icons';
 import { InkIcon } from '@/components/ink-icon';
 import { Fonts, MaxContentWidth, Palette } from '@/constants/theme';
 import { countBits, createInitialState, move, rateMoves } from '@/game/engine';
 import { getLevel, LEVEL_COUNT } from '@/game/levels';
 import { getSkin } from '@/game/skins';
+import { nextHintAsync } from '@/game/solver';
 import type { Direction, Level } from '@/game/types';
 import { useGame } from '@/save/game-provider';
+import { askReminderPermission } from '@/notifications/reminders';
+import { trackHint, trackLevelComplete, trackLevelStart } from '@/telemetry/firebase';
 
 export default function PlayScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -30,7 +35,9 @@ export default function PlayScreen() {
   return <Game key={level.id} level={level} />;
 }
 
-type Overlay = 'none' | 'intro' | 'pause' | 'complete' | 'out-of-moves';
+type Overlay = 'none' | 'intro' | 'pause' | 'complete';
+/** A hint direction, 'thinking' while a long search runs, or 'stuck' when the level needs a restart. */
+type Hint = Direction | 'thinking' | 'stuck' | null;
 type Result = { stars: number; coinsEarned: number; timeMs: number };
 
 const MIN_SWIPE = 24;
@@ -81,13 +88,32 @@ function LevelSign({ id, starsGot, starsTotal }: { id: number; starsGot: number;
   );
 }
 
-type StatsProps = { moves: number; limit: number; warn: boolean; running: boolean; clock: () => number };
+/** Pops up when the hero reaches the portal before finding every star. Never blocks swiping. */
+function StarsNotice({ left, reduceMotion }: { left: number; reduceMotion: boolean }) {
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={styles.notice}
+      entering={reduceMotion ? undefined : panelSlam}
+      exiting={reduceMotion ? undefined : FadeOut.duration(200)}>
+      <StarIcon size={30} />
+      <View style={styles.noticeText}>
+        <Text style={styles.noticeTitle}>Collect all the stars first!</Text>
+        <Text style={styles.noticeSub}>
+          {left} {left === 1 ? 'star' : 'stars'} left, then the portal opens
+        </Text>
+      </View>
+    </Animated.View>
+  );
+}
+
+type StatsProps = { moves: number; running: boolean; clock: () => number };
 
 /**
  * Navy panel with footprints + moves and a stopwatch + time, like a comic game HUD.
  * The clock ticks here, so the once-a-second update never re-renders the board.
  */
-function StatsPanel({ moves, limit, warn, running, clock }: StatsProps) {
+function StatsPanel({ moves, running, clock }: StatsProps) {
   const [timeMs, setTimeMs] = useState(0);
   useEffect(() => {
     if (!running) return;
@@ -96,14 +122,11 @@ function StatsPanel({ moves, limit, warn, running, clock }: StatsProps) {
   }, [running, clock]);
   return (
     <View style={styles.stats}>
-      <View style={styles.stat} accessible accessibilityLabel={`${moves} moves of ${limit}`}>
+      <View style={styles.stat} accessible accessibilityLabel={`${moves} moves`}>
         <FootprintsIcon size={26} />
         <View style={styles.statText}>
           <Text style={styles.statLabel}>Moves</Text>
-          <Text style={[styles.statValue, warn && styles.statWarn]}>
-            {moves}
-            <Text style={styles.statLimit}>/{limit}</Text>
-          </Text>
+          <Text style={styles.statValue}>{moves}</Text>
         </View>
       </View>
       <View style={styles.statDivider} />
@@ -119,7 +142,7 @@ function StatsPanel({ moves, limit, warn, running, clock }: StatsProps) {
 }
 
 function Game({ level }: { level: Level }) {
-  const { save, reduceMotion, completeLevel, markIntroSeen } = useGame();
+  const { save, reduceMotion, completeLevel, markIntroSeen, markRemindersAsked } = useGame();
   const skin = getSkin(save.selectedSkin);
 
   const [state, setState] = useState(() => createInitialState(level));
@@ -128,6 +151,9 @@ function Game({ level }: { level: Level }) {
     level.intro && !save.seenIntros.includes(level.id) ? 'intro' : 'none',
   );
   const [result, setResult] = useState<Result | null>(null);
+  const [hint, setHint] = useState<Hint>(null);
+  /** "Collect all the stars first" popup; seq restarts its pop-in each time. */
+  const [notice, setNotice] = useState<{ seq: number; left: number } | null>(null);
   const [area, setArea] = useState({ width: 0, height: 0 });
   /** Bumped on restart so the HUD clock starts again from zero. */
   const [run, setRun] = useState(0);
@@ -137,14 +163,21 @@ function Game({ level }: { level: Level }) {
   const pausedAt = useRef<number | null>(null);
   const pausedTotal = useRef(0);
   const seq = useRef(0);
+  /** Hints used in this attempt, for analytics. */
+  const hintsUsed = useRef(0);
+  /** Bumped by every move/restart so an unfinished hint search is dropped. */
+  const hintToken = useRef(0);
   const endTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const now = Date.now();
     startedAt.current = now;
+    trackLevelStart(level.id);
     if (overlay === 'intro') pausedAt.current = now;
     return () => {
       if (endTimer.current) clearTimeout(endTimer.current);
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
     };
     // Mount only: the opening overlay decides whether the clock starts paused.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -161,17 +194,44 @@ function Game({ level }: { level: Level }) {
     setOverlay('none');
   };
 
+  // Android back button: pauses mid-level, closes the pause menu or tip, and only leaves from end screens.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (overlay === 'none' && state.status === 'playing') {
+        pause('pause');
+        return true;
+      }
+      if (overlay === 'pause') {
+        resume();
+        return true;
+      }
+      if (overlay === 'intro') {
+        markIntroSeen(level.id);
+        resume();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  });
+
   const clock = useCallback(() => Date.now() - startedAt.current - pausedTotal.current, []);
 
   const restart = () => {
     if (endTimer.current) clearTimeout(endTimer.current);
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    setNotice(null);
     setRun((n) => n + 1);
     setState(createInitialState(level));
     setLastMove(null);
     setResult(null);
+    setHint(null);
+    hintToken.current += 1;
     startedAt.current = Date.now();
     pausedAt.current = null;
     pausedTotal.current = 0;
+    hintsUsed.current = 0;
+    trackLevelStart(level.id);
     setOverlay('none');
   };
 
@@ -181,6 +241,8 @@ function Game({ level }: { level: Level }) {
     playMoveFeedback(res.events, level.mode, save.settings);
     if (!res.moved) return;
 
+    setHint(null);
+    hintToken.current += 1;
     seq.current += 1;
     setLastMove({
       seq: seq.current,
@@ -191,15 +253,47 @@ function Game({ level }: { level: Level }) {
     });
     setState(res.state);
 
+    if (res.events.includes('portal-locked')) {
+      const left = level.stars.length - countBits(res.state.starsCollected);
+      setNotice({ seq: seq.current, left });
+      AccessibilityInfo.announceForAccessibility(`Collect all the stars first. ${left} left.`);
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+      noticeTimer.current = setTimeout(() => setNotice(null), 2600);
+    }
+
     if (res.state.status === 'won') {
       const timeMs = Date.now() - startedAt.current - pausedTotal.current;
       const stars = rateMoves(level, res.state.moves);
       const outcome = completeLevel(level.id, stars, res.state.moves);
+      trackLevelComplete(level.id, stars, res.state.moves, hintsUsed.current);
       setResult({ stars, coinsEarned: outcome.coinsEarned, timeMs });
-      endTimer.current = setTimeout(() => pause('complete'), reduceMotion ? 250 : pathDuration(res.path, level.mode) + 650);
-    } else if (res.state.status === 'out-of-moves') {
-      endTimer.current = setTimeout(() => pause('out-of-moves'), reduceMotion ? 250 : pathDuration(res.path, level.mode) + 300);
+      const askReminders = !save.remindersAsked && save.settings.reminders;
+      endTimer.current = setTimeout(() => {
+        pause('complete');
+        // Android 13+ needs permission for reminders: ask once, at a happy moment, never at launch.
+        if (askReminders) {
+          markRemindersAsked();
+          askReminderPermission();
+        }
+      }, reduceMotion ? 250 : pathDuration(res.path, level.mode) + 650);
     }
+  };
+
+  const askHint = async () => {
+    if (overlay !== 'none' || state.status !== 'playing' || hint === 'thinking') return;
+    const token = ++hintToken.current;
+    // Only say "thinking" if the answer isn't instant (it almost always is).
+    const slow = setTimeout(() => {
+      if (hintToken.current === token) setHint('thinking');
+    }, 150);
+    const found = await nextHintAsync(level, state, () => hintToken.current !== token);
+    clearTimeout(slow);
+    if (found === undefined || hintToken.current !== token) return;
+    const next = found ?? 'stuck';
+    setHint(next);
+    hintsUsed.current += 1;
+    trackHint(level.id, next === 'stuck');
+    AccessibilityInfo.announceForAccessibility(next === 'stuck' ? "Let's start again. Tap restart." : `Hint: swipe ${next}`);
   };
 
   const onLayout = (e: LayoutChangeEvent) => {
@@ -210,7 +304,6 @@ function Game({ level }: { level: Level }) {
   // Blocks show a cliff side below the last row, so leave room for it.
   const tile = Math.floor(Math.min(area.width / level.cols, area.height / (level.rows + BLOCK_RATIO - 1), 76));
   const starsGot = countBits(state.starsCollected);
-  const movesLeft = level.movesLimit - state.moves;
   const celebrating = state.status === 'won';
 
   return (
@@ -233,8 +326,6 @@ function Game({ level }: { level: Level }) {
           <StatsPanel
             key={run}
             moves={state.moves}
-            limit={level.movesLimit}
-            warn={movesLeft <= 3}
             running={overlay === 'none' && state.status === 'playing'}
             clock={clock}
           />
@@ -268,15 +359,30 @@ function Game({ level }: { level: Level }) {
                 reduceMotion={reduceMotion}
                 celebrating={celebrating}
                 onMove={onMove}
+                hint={hint === 'stuck' || hint === 'thinking' ? null : hint}
               />
             ) : null}
+            {notice ? <StarsNotice key={notice.seq} left={notice.left} reduceMotion={reduceMotion} /> : null}
           </View>
         </SwipeArea>
 
-        <View style={styles.hint} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-          <BubbleText size={20} stroke={3} outline={INK}>
-            {level.mode === 'gravity' ? 'Swipe to flip gravity!' : 'Swipe to move!'}
-          </BubbleText>
+        <View style={styles.hint}>
+          <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={styles.hintText}>
+            <BubbleText size={20} stroke={3} outline={INK} color={hint === 'stuck' ? '#FFD21F' : '#FFFFFF'}>
+              {hint === 'stuck'
+                ? "Let's start again! Tap ↻"
+                : hint === 'thinking'
+                  ? 'Let me think…'
+                  : hint
+                  ? 'Swipe this way!'
+                  : level.mode === 'gravity'
+                    ? 'Swipe to flip gravity!'
+                    : 'Swipe to move!'}
+            </BubbleText>
+          </View>
+          <ComicButton face="#FFD21F" edge="#D9A400" radius={28} depth={5} accessibilityLabel="Hint" onPress={askHint} faceStyle={styles.round}>
+            <InkIcon render={(c) => <LightbulbIcon size={28} color={c} />} />
+          </ComicButton>
         </View>
       </SafeAreaView>
 
@@ -298,9 +404,6 @@ function Game({ level }: { level: Level }) {
           onLevels={() => router.dismissTo('/levels')}
           onHome={() => router.dismissTo('/')}
         />
-      ) : null}
-      {overlay === 'out-of-moves' ? (
-        <OutOfMovesOverlay skin={skin} onRetry={restart} onLevels={() => router.dismissTo('/levels')} />
       ) : null}
       {overlay === 'complete' && result ? (
         <LevelCompleteOverlay
@@ -389,8 +492,6 @@ const styles = StyleSheet.create({
   statText: { alignItems: 'flex-start' },
   statLabel: { fontFamily: Fonts.bold, color: '#C9D6F0', fontSize: 12, marginBottom: -4 },
   statValue: { fontFamily: Fonts.heavy, color: '#FFFFFF', fontSize: 22 },
-  statLimit: { fontFamily: Fonts.bold, color: '#9FB3D8', fontSize: 14 },
-  statWarn: { color: '#FFB347' },
   statDivider: { width: 2.5, alignSelf: 'stretch', backgroundColor: '#3B5486', borderRadius: 2 },
   chips: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 10 },
   extraChips: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: 8 },
@@ -410,6 +511,25 @@ const styles = StyleSheet.create({
   gravityLabel: { color: Palette.white },
   chipLabel: { fontFamily: Fonts.bold, fontSize: 14, color: Palette.inkSoft },
   chipText: { fontFamily: Fonts.heavy, fontSize: 18, color: Palette.ink },
+  // Absolute without offsets: the board area's centring puts it in the middle of the maze.
+  notice: {
+    position: 'absolute',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 3,
+    borderColor: INK,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    maxWidth: '92%',
+    zIndex: 20,
+    elevation: 6,
+  },
+  noticeText: { flexShrink: 1 },
+  noticeTitle: { fontFamily: Fonts.heavy, fontSize: 17, color: Palette.ink },
+  noticeSub: { fontFamily: Fonts.bold, fontSize: 13, color: Palette.inkSoft },
   boardArea: {
     flex: 1,
     width: '100%',
@@ -418,5 +538,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginVertical: 10,
   },
-  hint: { paddingBottom: 10, alignItems: 'center' },
+  hint: { paddingBottom: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 },
+  hintText: { flexShrink: 1 },
 });

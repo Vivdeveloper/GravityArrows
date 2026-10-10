@@ -1,13 +1,15 @@
-import { type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
-import { playSound } from '@/audio/feedback';
+import { playSound, TAP_GAP_MS } from '@/audio/feedback';
 import { ButtonColors, Fonts, type ButtonColor } from '@/constants/theme';
 import { useGame } from '@/save/game-provider';
 
 type Props = {
   onPress?: () => void;
+  /** Fires after a long hold, for actions a child shouldn't trigger by accident. */
+  onLongPress?: () => void;
   color?: ButtonColor;
   label?: string;
   icon?: ReactNode;
@@ -16,6 +18,7 @@ type Props = {
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
+  accessibilityHint?: string;
   /** Play the default click sound (off for buttons that play their own). */
   clickSound?: boolean;
   children?: ReactNode;
@@ -26,6 +29,7 @@ type Props = {
 /** A glossy, chunky 3D button that squishes when pressed. */
 export function CandyButton({
   onPress,
+  onLongPress,
   color = 'blue',
   label,
   icon,
@@ -33,6 +37,7 @@ export function CandyButton({
   disabled,
   style,
   accessibilityLabel,
+  accessibilityHint,
   clickSound = true,
   children,
   depth = 6,
@@ -40,6 +45,7 @@ export function CandyButton({
 }: Props) {
   const { save, reduceMotion } = useGame();
   const pressed = useSharedValue(0);
+  const lastPress = useRef(0);
   const c = ButtonColors[disabled ? 'locked' : color];
   const round = size !== undefined && !label && !children;
   const borderRadius = radius ?? (round ? size! / 2 : 22);
@@ -52,6 +58,7 @@ export function CandyButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       hitSlop={6}
@@ -61,10 +68,27 @@ export function CandyButton({
       onPressOut={() => {
         pressed.set(reduceMotion ? 0 : withSpring(0, { duration: 200 }));
       }}
-      onPress={() => {
-        if (clickSound) playSound('tap', save.settings);
-        onPress?.();
-      }}
+      onPress={
+        onPress
+          ? () => {
+              // Ignore a quick double tap, so the action and its sound only happen once.
+              const now = Date.now();
+              if (now - lastPress.current < TAP_GAP_MS) return;
+              lastPress.current = now;
+              if (clickSound) playSound('tap', save.settings);
+              onPress();
+            }
+          : undefined
+      }
+      onLongPress={
+        onLongPress
+          ? () => {
+              if (clickSound) playSound('tap', save.settings);
+              onLongPress();
+            }
+          : undefined
+      }
+      delayLongPress={1200}
       style={[round && { width: size, height: size + depth }, style]}>
       <View style={[styles.edge, { backgroundColor: c.edge, borderRadius, top: depth }]} />
       <Animated.View

@@ -7,7 +7,7 @@ import math
 import os
 import random
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 OUT = os.path.join(os.path.dirname(__file__), '..', '..', 'assets', 'images', 'tiles')
 SS = 3                      # supersampling factor
@@ -193,9 +193,14 @@ def sprite_star():
     img = canvas(W, W)
     d = ImageDraw.Draw(img)
     d.ellipse([s(52), s(160), s(140), s(178)], fill=(0, 0, 0, 60))
-    d.polygon(star_shape(96, 92, 80, 36), fill=(255, 206, 40, 255), outline=INK, width=s(LINE + 1))
-    d.polygon(star_shape(96, 92, 58, 26), fill=(255, 226, 90, 255))
-    d.line([s(70), s(64), s(88), s(48)], fill=(255, 255, 255, 230), width=s(8))
+    star = Image.new('L', img.size, 0)
+    ImageDraw.Draw(star).polygon(star_shape(96, 92, 80, 36), fill=255)
+    fill_mask(img, star, (255, 214, 40, 255))
+    # comic two-tone: the lower-right half of the star sits in shadow
+    clipped(img, star, lambda dd: dd.polygon([(s(200), s(-20)), (s(200), s(200)), (s(-20), s(200))], fill=(246, 168, 22, 255)))
+    d = ImageDraw.Draw(img)
+    d.polygon(star_shape(96, 92, 80, 36), outline=INK, width=s(LINE + 1))
+    shine(d, [(62, 92), (70, 74), (84, 62)], width=7)
     return img
 
 
@@ -234,9 +239,14 @@ def sprite_bee():
     d.ellipse([s(54), s(158), s(140), s(174)], fill=(0, 0, 0, 60))
     for wx in (62, 104):
         d.ellipse([s(wx), s(22), s(wx + 44), s(78)], fill=(225, 245, 255, 230), outline=INK, width=s(4))
-    d.ellipse([s(36), s(60), s(160), s(146)], fill=(255, 205, 40, 255), outline=INK, width=s(LINE))
-    for x in (76, 106):
-        d.rounded_rectangle([s(x), s(62), s(x + 16), s(144)], radius=s(4), fill=INK)
+    body = ellipse_mask(img.size, (36, 60, 160, 146))
+    fill_mask(img, body, (255, 210, 40, 255))
+    clipped(img, body, lambda dd: dd.ellipse([s(30), s(112), s(190), s(200)], fill=(240, 164, 20, 255)))
+    # stripes stay inside the body
+    clipped(img, body, lambda dd: [dd.rectangle([s(x), s(50), s(x + 16), s(160)], fill=INK) for x in (76, 106)])
+    d = ImageDraw.Draw(img)
+    d.ellipse([s(36), s(60), s(160), s(146)], outline=INK, width=s(LINE))
+    d.line([(s(130), s(74)), (s(144), s(84))], fill=SHINE, width=s(5))
     d.polygon([(s(158), s(96)), (s(182), s(104)), (s(158), s(112))], fill=INK)
     d.ellipse([s(44), s(84), s(62), s(102)], fill=(255, 255, 255, 255), outline=INK, width=s(3))
     d.ellipse([s(50), s(88), s(58), s(98)], fill=INK)
@@ -258,25 +268,6 @@ def sprite_tree(scale=1.0):
 
 # ---------------------------------------------------------------- water + islands
 
-def water():
-    size = 256
-    img = Image.new('RGBA', (s(size), s(size)), (46, 143, 216, 255))
-    d = ImageDraw.Draw(img)
-    rnd = random.Random(7)
-    for _ in range(18):
-        x, y = rnd.uniform(0, size), rnd.uniform(0, size)
-        w = rnd.uniform(18, 40)
-        for dx in (-size, 0, size):
-            for dy in (-size, 0, size):
-                d.arc([s(x + dx), s(y + dy), s(x + dx + w), s(y + dy + w * 0.5)], 200, 340,
-                      fill=(130, 205, 250, 255), width=s(3))
-    for _ in range(40):
-        x, y = rnd.uniform(0, size), rnd.uniform(0, size)
-        d.ellipse([s(x), s(y), s(x + 3), s(y + 3)], fill=(90, 176, 236, 255))
-    img = img.resize((size, size), Image.LANCZOS)
-    img.save(os.path.join(OUT, 'water.png'), optimize=True)
-
-
 def island(blocks, trees, name):
     """A little floating island made of grass blocks, for the scenery around the board."""
     cols = max(c for c, _ in blocks) + 1
@@ -297,11 +288,15 @@ def island(blocks, trees, name):
     img.save(os.path.join(OUT, f'{name}.png'), optimize=True)
 
 
-# ---------------------------------------------------------------- lush grass blocks & obstacles
+# ---------------------------------------------------------------- comic grass blocks & obstacles
+#
+# Everything below follows one comic look: flat colour, hard-edged cel shading (no blur),
+# halftone dots in the shadows, white shine marks and a thick ink outline round every shape.
 
 GRASS = (104, 196, 64, 255)
 GRASS_LIGHT = (150, 226, 96, 255)
 GRASS_DARK = (64, 150, 46, 255)
+SHINE = (255, 255, 255, 255)
 
 
 def grass_drips(d, seed):
@@ -315,78 +310,275 @@ def grass_drips(d, seed):
         x += w - 3
 
 
+def clipped(img, mask, draw_fn, blur=0):
+    """Paints shading that stays inside `mask` (e.g. a leaf clump)."""
+    layer = Image.new('RGBA', img.size, (0, 0, 0, 0))
+    draw_fn(ImageDraw.Draw(layer))
+    if blur:
+        layer = layer.filter(ImageFilter.GaussianBlur(s(blur)))
+    alpha = Image.composite(layer.split()[3], Image.new('L', img.size, 0), mask)
+    layer.putalpha(alpha)
+    img.alpha_composite(layer)
+
+
+def ellipse_mask(size, box):
+    m = Image.new('L', size, 0)
+    ImageDraw.Draw(m).ellipse([s(box[0]), s(box[1]), s(box[2]), s(box[3])], fill=255)
+    return m
+
+
+def blobs_mask(size, blobs):
+    """Union of ellipses given as (cx, cy, rx, ry) — a bush or tree crown."""
+    m = Image.new('L', size, 0)
+    d = ImageDraw.Draw(m)
+    for cx, cy, rx, ry in blobs:
+        d.ellipse([s(cx - rx), s(cy - ry), s(cx + rx), s(cy + ry)], fill=255)
+    return m
+
+
+def fill_mask(img, mask, color):
+    img.paste(Image.new('RGBA', img.size, color), (0, 0), mask)
+
+
+def ink_outline(img, mask, width=LINE):
+    """Inks the outer contour of a filled shape, like a comic artist's outline."""
+    k = max(3, int(s(width) / 2) * 2 + 1)
+    grown = mask.filter(ImageFilter.MaxFilter(k))
+    fill_mask(img, ImageChops.subtract(grown, mask.filter(ImageFilter.MinFilter(k))), INK)
+
+
+def halftone(img, mask, color, spacing=9, r=2.2):
+    """Comic-book halftone dots, only inside `mask`."""
+    def dots(d):
+        for row, y in enumerate(range(0, img.height, s(spacing))):
+            off = s(spacing) // 2 if row % 2 else 0
+            for x in range(-off, img.width, s(spacing)):
+                d.ellipse([x - s(r), y - s(r), x + s(r), y + s(r)], fill=color)
+    clipped(img, mask, dots)
+
+
+def shine(d, pts, width=6):
+    """A white comic glint: a short curved stroke plus a dot."""
+    d.line([(s(x), s(y)) for x, y in pts], fill=SHINE, width=s(width), joint='curve')
+    x, y = pts[-1]
+    dx, dy = pts[-1][0] - pts[-2][0], pts[-1][1] - pts[-2][1]
+    n = math.hypot(dx, dy) or 1
+    px, py = x + dx / n * width * 1.8, y + dy / n * width * 1.8
+    d.ellipse([s(px - width * 0.55), s(py - width * 0.55), s(px + width * 0.55), s(py + width * 0.55)], fill=SHINE)
+
+
+def ground_shadow(img, cx, cy, rx, ry):
+    """Hard-edged cast shadow (comic style, no blur)."""
+    layer = Image.new('RGBA', img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(layer).ellipse([s(cx - rx), s(cy - ry), s(cx + rx), s(cy + ry)], fill=(24, 80, 24, 110))
+    img.alpha_composite(layer)
+
+
 def grass_block(seed, flowers=True):
     img = canvas()
     side(img, (150, 96, 50, 255), 'dirt', seed)
     top_face(img, GRASS, seed, texture='plain')
-    d = ImageDraw.Draw(img)
+    face = mask_round(img.size, (3 + LINE / 2, 3 + LINE / 2, W - 3 - LINE / 2, W - 3 - LINE / 2), 22)
     rnd = random.Random(seed)
-    for _ in range(26):
-        x, y = rnd.uniform(18, W - 18), rnd.uniform(18, W - 22)
-        c = rnd.choice([GRASS_LIGHT, GRASS_DARK])
-        d.line([s(x - 4), s(y + 5), s(x), s(y - 5), s(x + 4), s(y + 5)], fill=c, width=s(3))
+
+    # a few hard-edged sunny patches, kept light so a whole floor of them still reads as calm ground
+    def patches(d):
+        for _ in range(3):
+            x, y, r = rnd.uniform(30, 160), rnd.uniform(30, 150), rnd.uniform(14, 24)
+            d.ellipse([s(x - r), s(y - r * 0.6), s(x + r), s(y + r * 0.6)], fill=(124, 210, 76, 255))
+
+    clipped(img, face, patches)
+
+    # comic grass tufts: three short dark strokes each
+    def tufts(d):
+        for _ in range(9):
+            x, y = rnd.uniform(24, W - 24), rnd.uniform(26, W - 30)
+            for dx, lean in ((-5, -5), (0, 0), (5, 5)):
+                d.line([s(x + dx * 0.6), s(y + 6), s(x + dx + lean * 0.4), s(y - 6 + abs(dx) * 0.6)],
+                       fill=GRASS_DARK, width=s(3))
+
+    clipped(img, face, tufts)
+    d = ImageDraw.Draw(img)
     if flowers:
-        for _ in range(rnd.randint(1, 3)):
-            x, y = rnd.uniform(26, W - 26), rnd.uniform(26, W - 30)
-            petal = rnd.choice([(255, 255, 255, 255), (255, 220, 70, 255), (255, 140, 190, 255)])
+        for _ in range(rnd.randint(1, 2)):
+            x, y = rnd.uniform(30, W - 30), rnd.uniform(30, W - 34)
+            petal = rnd.choice([(255, 255, 255, 255), (255, 214, 70, 255), (255, 150, 196, 255)])
             for a in range(5):
                 ang = a / 5 * math.tau
-                px, py = x + math.cos(ang) * 6, y + math.sin(ang) * 6
-                d.ellipse([s(px - 5), s(py - 5), s(px + 5), s(py + 5)], fill=petal, outline=INK, width=s(1.5))
-            d.ellipse([s(x - 4), s(y - 4), s(x + 4), s(y + 4)], fill=(255, 200, 40, 255))
+                px, py = x + math.cos(ang) * 6.5, y + math.sin(ang) * 6.5
+                d.ellipse([s(px - 5.5), s(py - 5.5), s(px + 5.5), s(py + 5.5)], fill=petal, outline=INK, width=s(1.8))
+            d.ellipse([s(x - 4), s(y - 4), s(x + 4), s(y + 4)], fill=(255, 196, 40, 255), outline=INK, width=s(1.5))
     rrect(d, (3, 3, W - 3, W - 3), 24, None)
     grass_drips(d, seed)
     return img
 
 
-def boulder(d, cx, cy, r, seed):
+def boulder(img, cx, cy, r, seed):
+    ground_shadow(img, cx + 6, cy + r * 0.66, r * 0.98, r * 0.26)
     rnd = random.Random(seed)
     pts = []
     for k in range(9):
-        a = k / 9 * math.tau
-        rr = r * rnd.uniform(0.86, 1.05)
-        pts.append((s(cx + math.cos(a) * rr), s(cy + math.sin(a) * rr * 0.86)))
-    d.ellipse([s(cx - r * 0.95), s(cy + r * 0.45), s(cx + r * 0.95), s(cy + r * 1.0)], fill=(40, 90, 30, 140))
-    d.polygon(pts, fill=(128, 134, 146, 255), outline=INK, width=s(LINE))
-    d.pieslice([s(cx - r * 0.8), s(cy - r * 0.75), s(cx + r * 0.5), s(cy + r * 0.3)], 180, 300, fill=(176, 182, 194, 255))
-    d.line([s(cx + r * 0.1), s(cy - r * 0.3), s(cx + r * 0.35), s(cy + r * 0.1), s(cx + r * 0.2), s(cy + r * 0.4)],
-           fill=INK, width=s(3))
-
-
-def bush(d, cx, cy, r, seed):
-    rnd = random.Random(seed)
-    d.ellipse([s(cx - r), s(cy + r * 0.45), s(cx + r), s(cy + r)], fill=(40, 90, 30, 140))
-    for (dx, dy, k, c) in [(-0.5, 0.15, 0.6, GRASS_DARK), (0.5, 0.15, 0.6, GRASS_DARK), (0, -0.2, 0.72, (84, 176, 56, 255)),
-                           (-0.25, -0.35, 0.4, GRASS), (0.3, -0.3, 0.38, GRASS)]:
-        rr = r * k
-        d.ellipse([s(cx + dx * r - rr), s(cy + dy * r - rr), s(cx + dx * r + rr), s(cy + dy * r + rr)], fill=c, outline=INK, width=s(4))
-    for _ in range(3):
-        x, y = cx + rnd.uniform(-r * 0.6, r * 0.6), cy + rnd.uniform(-r * 0.5, r * 0.2)
-        d.ellipse([s(x - 5), s(y - 5), s(x + 5), s(y + 5)], fill=(255, 255, 255, 255), outline=INK, width=s(1.5))
-        d.ellipse([s(x - 2), s(y - 2), s(x + 2), s(y + 2)], fill=(255, 200, 40, 255))
-
-
-def little_tree(d, cx, cy, r):
-    d.ellipse([s(cx - r), s(cy + r * 0.6), s(cx + r), s(cy + r * 1.05)], fill=(40, 90, 30, 140))
-    d.rounded_rectangle([s(cx - 9), s(cy), s(cx + 9), s(cy + r * 0.85)], radius=s(4), fill=(122, 74, 42, 255), outline=INK, width=s(4))
-    for (dx, dy, k, c) in [(0, -0.35, 0.78, (62, 160, 46)), (-0.55, -0.05, 0.5, (74, 176, 54)), (0.55, -0.05, 0.5, (74, 176, 54)),
-                           (0, -0.6, 0.5, (98, 200, 62))]:
-        rr = r * k
-        d.ellipse([s(cx + dx * r - rr), s(cy + dy * r - rr), s(cx + dx * r + rr), s(cy + dy * r + rr)], fill=c + (255,), outline=INK, width=s(4))
-    d.ellipse([s(cx - r * 0.3), s(cy - r * 0.95), s(cx), s(cy - r * 0.7)], fill=(170, 236, 120, 255))
-
-
-def sprite_lily():
-    img = canvas(W, W)
+        a = k / 9 * math.tau - math.pi / 2
+        rr = r * rnd.uniform(0.86, 1.04)
+        pts.append((cx + math.cos(a) * rr, cy + math.sin(a) * rr * 0.82))
+    poly = [(s(x), s(y)) for x, y in pts]
+    mask = Image.new('L', img.size, 0)
+    ImageDraw.Draw(mask).polygon(poly, fill=255)
+    fill_mask(img, mask, (150, 158, 174, 255))
+    # cel shading: a hard dark side (with halftone) and a hard sunny facet
+    dark = Image.new('L', img.size, 0)
+    ImageDraw.Draw(dark).polygon([(s(cx + r * 0.05), s(cy - r)), (s(cx + r * 1.2), s(cy - r * 0.2)),
+                                  (s(cx + r * 0.9), s(cy + r)), (s(cx - r * 1.1), s(cy + r)),
+                                  (s(cx - r * 1.1), s(cy + r * 0.42)), (s(cx + r * 0.28), s(cy + r * 0.18))], fill=255)
+    dark = ImageChops.multiply(dark, mask)
+    fill_mask(img, dark, (104, 112, 130, 255))
+    halftone(img, dark, (84, 90, 108, 255), spacing=8, r=1.8)
+    clipped(img, mask, lambda dd: dd.polygon([(s(cx - r * 0.75), s(cy - r * 0.5)), (s(cx - r * 0.1), s(cy - r * 0.8)),
+                                              (s(cx + r * 0.05), s(cy - r * 0.2)), (s(cx - r * 0.55), s(cy + r * 0.05))],
+                                             fill=(200, 208, 222, 255)))
     d = ImageDraw.Draw(img)
-    for (cx, cy, r) in [(70, 110, 40), (134, 70, 26)]:
-        d.pieslice([s(cx - r), s(cy - r * 0.7), s(cx + r), s(cy + r * 0.7)], 30, 360, fill=(86, 180, 70, 255), outline=INK, width=s(4))
-        d.line([s(cx), s(cy), s(cx + r * 0.7), s(cy - r * 0.3)], fill=(60, 140, 50, 255), width=s(3))
-    for a in range(6):
-        ang = a / 6 * math.tau
-        px, py = 70 + math.cos(ang) * 9, 102 + math.sin(ang) * 6
-        d.ellipse([s(px - 7), s(py - 7), s(px + 7), s(py + 7)], fill=(255, 150, 200, 255), outline=INK, width=s(1.5))
-    d.ellipse([s(64), s(96), s(76), s(108)], fill=(255, 220, 70, 255))
+    # facet edges and a crack, inked
+    d.line([(s(cx + r * 0.05), s(cy - r * 0.8)), (s(cx + r * 0.28), s(cy + r * 0.18)), (s(cx - r * 0.9), s(cy + r * 0.42))],
+           fill=INK, width=s(3), joint='curve')
+    d.line([(s(cx + r * 0.55), s(cy + r * 0.05)), (s(cx + r * 0.48), s(cy + r * 0.32)), (s(cx + r * 0.62), s(cy + r * 0.5))],
+           fill=INK, width=s(2.6), joint='curve')
+    shine(d, [(cx - r * 0.62, cy - r * 0.2), (cx - r * 0.5, cy - r * 0.45), (cx - r * 0.28, cy - r * 0.6)], width=5)
+    d.polygon(poly, outline=INK, width=s(LINE))
+
+
+def leafy(img, blobs, cx, cy, r, seed, inner_arcs=True):
+    """A comic leaf mass (bush or tree crown): flat green, hard shadow band, halftone, inner clump lines."""
+    base, light, dark = (98, 192, 62, 255), (160, 232, 104, 255), (54, 136, 44, 255)
+    mask = blobs_mask(img.size, blobs)
+    fill_mask(img, mask, base)
+    # hard shadow on the lower-right of the whole mass
+    shadow = ImageChops.multiply(mask, ellipse_mask(img.size, (cx - r * 1.05, cy - r * 0.1, cx + r * 1.9, cy + r * 1.8)))
+    fill_mask(img, shadow, dark)
+    halftone(img, shadow, (40, 112, 36, 255), spacing=8, r=1.8)
+    # a sunny spot on the upper-left of each clump
+    for bx, by, rx, ry in blobs:
+        clipped(img, mask, lambda dd, bx=bx, by=by, rx=rx, ry=ry: dd.ellipse(
+            [s(bx - rx * 0.7), s(by - ry * 0.75), s(bx + rx * 0.05), s(by - ry * 0.12)], fill=light))
+    d = ImageDraw.Draw(img)
+    if inner_arcs:
+        # lines where one clump overlaps the next, so the mass reads as bunches of leaves
+        for bx, by, rx, ry in blobs[1:]:
+            arc = Image.new('L', img.size, 0)
+            ImageDraw.Draw(arc).arc([s(bx - rx), s(by - ry), s(bx + rx), s(by + ry)], 25, 155, fill=255, width=s(3.2))
+            fill_mask(img, ImageChops.multiply(arc, mask.filter(ImageFilter.MinFilter(s(4) | 1))), INK)
+    ink_outline(img, mask)
+    rnd = random.Random(seed)
+    for bx, by, rx, ry in blobs[:2]:
+        x, y = bx - rx * 0.4 + rnd.uniform(-2, 2), by - ry * 0.45
+        d.line([(s(x), s(y + 6)), (s(x + 6), s(y)), (s(x + 14), s(y - 3))], fill=SHINE, width=s(4), joint='curve')
+    return mask
+
+
+def bush(img, cx, cy, r, seed):
+    ground_shadow(img, cx + 5, cy + r * 0.66, r * 1.08, r * 0.28)
+    blobs = [(cx, cy - r * 0.32, r * 0.5, r * 0.46),
+             (cx - r * 0.58, cy + r * 0.08, r * 0.5, r * 0.46), (cx + r * 0.58, cy + r * 0.08, r * 0.5, r * 0.46),
+             (cx, cy + r * 0.24, r * 0.62, r * 0.48)]
+    leafy(img, blobs, cx, cy, r, seed)
+    d = ImageDraw.Draw(img)
+    rnd = random.Random(seed)
+    for x, y in ((cx - r * 0.55, cy + r * 0.05), (cx + r * 0.1, cy - r * 0.35), (cx + r * 0.6, cy + r * 0.12),
+                 (cx - r * 0.12, cy + r * 0.38), (cx + r * 0.35, cy + r * 0.42)):
+        x, y = x + rnd.uniform(-3, 3), y + rnd.uniform(-3, 3)
+        d.ellipse([s(x - 6.5), s(y - 6.5), s(x + 6.5), s(y + 6.5)], fill=(232, 52, 64, 255), outline=INK, width=s(2.2))
+        d.ellipse([s(x - 3.5), s(y - 4), s(x - 0.8), s(y - 1.4)], fill=SHINE)
+
+
+def tree(img, cx, cy, r, seed):
+    ground_shadow(img, cx + 6, cy + r * 1.22, r * 0.9, r * 0.22)
+    d = ImageDraw.Draw(img)
+    # trunk flaring into roots
+    trunk = [(cx - 10, cy + r * 0.2), (cx + 10, cy + r * 0.2), (cx + 12, cy + r * 1.05), (cx + 24, cy + r * 1.24),
+             (cx - 24, cy + r * 1.24), (cx - 12, cy + r * 1.05)]
+    tp = [(s(x), s(y)) for x, y in trunk]
+    tmask = Image.new('L', img.size, 0)
+    ImageDraw.Draw(tmask).polygon(tp, fill=255)
+    fill_mask(img, tmask, (150, 94, 50, 255))
+    clipped(img, tmask, lambda dd: dd.rectangle([s(cx + 2), s(cy), s(cx + 40), s(cy + r * 1.4)], fill=(104, 62, 30, 255)))
+    d = ImageDraw.Draw(img)
+    d.line([(s(cx - 4), s(cy + r * 0.5)), (s(cx - 3), s(cy + r * 0.95))], fill=(196, 140, 86, 255), width=s(3))
+    d.polygon(tp, outline=INK, width=s(4))
+    blobs = [(cx, cy - r * 0.42, r * 0.5, r * 0.44),
+             (cx - r * 0.55, cy - r * 0.05, r * 0.5, r * 0.44), (cx + r * 0.55, cy - r * 0.05, r * 0.5, r * 0.44),
+             (cx, cy + r * 0.1, r * 0.62, r * 0.42)]
+    leafy(img, blobs, cx, cy - r * 0.1, r, seed)
+    d = ImageDraw.Draw(img)
+    for x, y in ((cx - r * 0.5, cy - r * 0.1), (cx + r * 0.3, cy - r * 0.45), (cx + r * 0.55, cy + r * 0.05)):
+        d.ellipse([s(x - 6), s(y - 6), s(x + 6), s(y + 6)], fill=(255, 128, 48, 255), outline=INK, width=s(2))
+
+
+# ---------------------------------------------------------------- water and lily pads
+
+WATER = (52, 150, 226, 255)
+WATER_DEEP = (34, 122, 204, 255)
+WATER_LIGHT = (128, 204, 250, 255)
+
+
+def water_tile():
+    """A seamless comic water texture: adjacent water cells join up into one lake."""
+    img = Image.new('RGBA', (s(W), s(W)), WATER)
+    d = ImageDraw.Draw(img)
+    rnd = random.Random(21)
+
+    def wrapped(fn):
+        for dx in (-W, 0, W):
+            for dy in (-W, 0, W):
+                fn(dx, dy)
+
+    for _ in range(5):
+        x, y, rx = rnd.uniform(0, W), rnd.uniform(0, W), rnd.uniform(26, 44)
+        wrapped(lambda dx, dy: d.ellipse([s(x + dx - rx), s(y + dy - rx * 0.45), s(x + dx + rx), s(y + dy + rx * 0.45)], fill=WATER_DEEP))
+    deep = img.split()[0].point(lambda v: 255 if v < 44 else 0)
+    halftone(img, deep, (26, 104, 184, 255), spacing=8, r=1.6)
+    d = ImageDraw.Draw(img)
+    # ripple marks: little double waves
+    for x, y in ((30, 34), (122, 22), (78, 92), (160, 118), (24, 150), (104, 166)):
+        x, y = x + rnd.uniform(-6, 6), y + rnd.uniform(-6, 6)
+        for k, (w, col) in enumerate(((34, WATER_LIGHT), (20, (230, 248, 255, 255)))):
+            wrapped(lambda dx, dy, w=w, col=col, k=k: d.arc(
+                [s(x + dx - w / 2 + k * 6), s(y + dy + k * 8 - w * 0.22), s(x + dx + w / 2 + k * 6), s(y + dy + k * 8 + w * 0.22)],
+                200, 340, fill=col, width=s(4.5)))
+    # sparkles
+    for x, y in ((150, 60), (56, 124)):
+        for (ax, ay) in ((0, 7), (7, 0)):
+            d.line([(s(x - ax), s(y - ay)), (s(x + ax), s(y + ay))], fill=SHINE, width=s(3))
+    finish(img, 'water')
+
+
+def sprite_lily(flower=True):
+    img = canvas(W, W)
+    cx, cy, rx, ry = 96, 112, 74, 50
+    d = ImageDraw.Draw(img)
+    layer = Image.new('RGBA', img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(layer).ellipse([s(cx - rx + 6), s(cy - ry + 12), s(cx + rx + 6), s(cy + ry + 12)], fill=(14, 74, 140, 110))
+    img.alpha_composite(layer)
+    box = [s(cx - rx), s(cy - ry), s(cx + rx), s(cy + ry)]
+    pad = Image.new('L', img.size, 0)
+    ImageDraw.Draw(pad).pieslice(box, 335, 295, fill=255)   # the notch points up-right
+    fill_mask(img, pad, (98, 194, 72, 255))
+    clipped(img, pad, lambda dd: dd.ellipse([s(cx - rx * 1.3), s(cy + ry * 0.05), s(cx + rx * 1.4), s(cy + ry * 2.2)], fill=(62, 152, 54, 255)))
+    clipped(img, pad, lambda dd: dd.ellipse([s(cx - rx * 0.8), s(cy - ry * 0.8), s(cx - rx * 0.05), s(cy - ry * 0.2)], fill=(150, 226, 104, 255)))
+    d = ImageDraw.Draw(img)
+    for a in (20, 70, 120, 170, 220, 260):
+        t = math.radians(a)
+        d.line([(s(cx), s(cy)), (s(cx + math.cos(t) * rx * 0.78), s(cy + math.sin(t) * ry * 0.78))], fill=(56, 136, 48, 255), width=s(3))
+    d.pieslice(box, 335, 295, outline=INK, width=s(LINE))
+    if flower:
+        fx, fy = 82, 96
+        for ang, col in ((-150, (255, 132, 186)), (-30, (255, 132, 186)), (-110, (255, 168, 206)), (-70, (255, 168, 206)), (-90, (255, 196, 222))):
+            t = math.radians(ang)
+            tipx, tipy = fx + math.cos(t) * 36, fy + math.sin(t) * 30
+            nx, ny = -math.sin(t) * 12, math.cos(t) * 12
+            petal = [(fx, fy + 6), (fx + (tipx - fx) * 0.5 + nx, fy + (tipy - fy) * 0.5 + ny), (tipx, tipy),
+                     (fx + (tipx - fx) * 0.5 - nx, fy + (tipy - fy) * 0.5 - ny)]
+            d.polygon([(s(x), s(y)) for x, y in petal], fill=col + (255,), outline=INK, width=s(3))
+        d.ellipse([s(fx - 9), s(fy - 6), s(fx + 9), s(fy + 8)], fill=(255, 206, 50, 255), outline=INK, width=s(2.5))
+        d.line([(s(fx - 4), s(fy - 22)), (s(fx - 2), s(fy - 34))], fill=SHINE, width=s(3.5))
     return img
 
 
@@ -464,22 +656,20 @@ def main():
     SAND, SAND2 = (243, 220, 168, 255), (236, 210, 154, 255)
     DIRT, STONE = (166, 106, 56, 255), (110, 118, 132, 255)
 
-    finish(block(SAND, DIRT, 'dirt', seed=1), 'floor_a')
-    finish(block(SAND2, DIRT, 'dirt', seed=2), 'floor_b')
+    # Floors are all grass and walls are rocks, bushes and trees (drawn further down), so kids see one look for each.
 
-    img = canvas()
-    side(img, STONE, 'stone', 5)
-    cobble_top(img, 5)
-    finish(img, 'wall')
-
-    finish(block((196, 238, 255, 255), (96, 176, 226, 255), 'ice', seed=6, texture='plain'), 'ice_raw')
-    ice = Image.open(os.path.join(OUT, 'ice_raw.png')).convert('RGBA')
-    os.remove(os.path.join(OUT, 'ice_raw.png'))
-    d = ImageDraw.Draw(ice)
-    d.line([(40, 50), (90, 30)], fill=(255, 255, 255, 230), width=8)
-    d.line([(60, 150), (150, 110)], fill=(255, 255, 255, 200), width=6)
-    d.line([(120, 60), (100, 96), (130, 120)], fill=(140, 200, 235, 255), width=3)
-    ice.save(os.path.join(OUT, 'ice.png'), optimize=True)
+    # Ice: pale frosty block (its side is near-white so it never looks like water), shine streaks and sparkles.
+    img = block((206, 240, 255, 255), (178, 222, 246, 255), 'ice', seed=6, texture='plain')
+    d = ImageDraw.Draw(img)
+    d.line([(s(34), s(70)), (s(84), s(28))], fill=SHINE, width=s(10))
+    d.line([(s(52), s(92)), (s(70), s(76))], fill=SHINE, width=s(6))
+    d.line([(s(110), s(166)), (s(166), s(116))], fill=SHINE, width=s(7))
+    d.line([(s(122), s(52)), (s(104), s(92)), (s(132), s(118)), (s(124), s(140))], fill=(110, 176, 222, 255), width=s(3.5))
+    for cx, cy, k in ((148, 64, 14), (64, 140, 10)):
+        d.polygon([(s(cx), s(cy - k)), (s(cx + k * 0.28), s(cy - k * 0.28)), (s(cx + k), s(cy)), (s(cx + k * 0.28), s(cy + k * 0.28)),
+                   (s(cx), s(cy + k)), (s(cx - k * 0.28), s(cy + k * 0.28)), (s(cx - k), s(cy)), (s(cx - k * 0.28), s(cy - k * 0.28))],
+                  fill=SHINE, outline=INK, width=s(2))
+    finish(img, 'ice')
 
     img = block(SAND, DIRT, 'dirt', seed=7)
     d = ImageDraw.Draw(img)
@@ -508,14 +698,19 @@ def main():
                 d.ellipse([s(cx - 16), s(cy - 10), s(cx + 16), s(cy + 12)], fill=(60, 66, 80, 255), outline=INK, width=s(3))
         finish(img, 'spikes_up' if up else 'spikes_down')
 
+    # Spring: a metal coil on a base plate with a red bounce pad on top.
     img = block(SAND, DIRT, 'dirt', seed=10)
     d = ImageDraw.Draw(img)
+    d.ellipse([s(42), s(136), s(150), s(170)], fill=(92, 98, 114, 255), outline=INK, width=s(LINE))
     for i in range(4):
-        y = 140 - i * 20
-        d.line([(s(60), s(y)), (s(132), s(y - 10))], fill=(240, 83, 63, 255), width=s(9))
-        d.line([(s(60), s(y)), (s(132), s(y - 10))], fill=INK, width=s(2))
-    rrect(d, (44, 40, 148, 76), 16, (255, 206, 40, 255))
-    d.line([(s(60), s(50)), (s(100), s(48))], fill=(255, 240, 160, 255), width=s(5))
+        y = 146 - i * 20
+        box = [s(54), s(y - 12), s(138), s(y + 12)]
+        d.ellipse(box, outline=INK, width=s(13))
+        d.ellipse([box[0] + s(4), box[1] + s(4), box[2] - s(4), box[3] - s(4)], outline=(204, 212, 226, 255), width=s(5))
+        d.arc([box[0] + s(4), box[1] + s(4), box[2] - s(4), box[3] - s(4)], 20, 160, fill=(150, 158, 176, 255), width=s(5))
+    d.ellipse([s(38), s(36), s(154), s(82)], fill=(196, 48, 40, 255), outline=INK, width=s(LINE))
+    d.ellipse([s(38), s(28), s(154), s(72)], fill=(240, 83, 63, 255), outline=INK, width=s(LINE))
+    shine(d, [(60, 52), (72, 42), (90, 38)], width=5)
     finish(img, 'spring')
 
     for active in (True, False):
@@ -552,10 +747,12 @@ def main():
     rrect(d, (22, 84, 170, 104), 6, (225, 214, 255, 255), width=3.5)
     finish(img, 'gate_closed')
 
+    # Open gate: the bars have sunk into a purple slot in the ground, so it's clearly walkable.
     img = block(SAND, DIRT, 'dirt', seed=14)
     d = ImageDraw.Draw(img)
+    rrect(d, (20, 78, 172, 112), 12, (78, 42, 150, 255))
     for x in (44, 80, 116, 152):
-        d.rounded_rectangle([s(x - 8), s(84), s(x + 8), s(104)], radius=s(4), fill=(142, 92, 240, 160))
+        rrect(d, (x - 9, 86, x + 9, 104), 5, (196, 176, 255, 255), width=3)
     finish(img, 'gate_open')
 
     img = canvas()
@@ -570,18 +767,6 @@ def main():
     d.rectangle([s(92), s(88), s(100), s(122)], fill=INK)
     finish(img, 'door')
 
-    swirl_colors = {'1': (255, 95, 168), '2': (142, 92, 240), '3': (255, 159, 46), '4': (54, 194, 180)}
-    for k, c in swirl_colors.items():
-        img = block(SAND, DIRT, 'dirt', seed=16)
-        d = ImageDraw.Draw(img)
-        d.ellipse([s(30), s(30), s(162), s(162)], fill=shade(c + (255,), 0.75), outline=INK, width=s(LINE))
-        d.ellipse([s(46), s(46), s(146), s(146)], fill=c + (255,))
-        for i in range(3):
-            a0 = i * 120
-            d.arc([s(58), s(58), s(134), s(134)], a0, a0 + 80, fill=(255, 255, 255, 255), width=s(8))
-        d.ellipse([s(86), s(86), s(106), s(106)], fill=(255, 255, 255, 255))
-        finish(img, f'swirl_{k}')
-
     for name, fn in (('star', sprite_star), ('key', sprite_key), ('crate', sprite_crate), ('bee', sprite_bee)):
         finish(fn(), name)
 
@@ -589,16 +774,17 @@ def main():
         finish(grass_block(20 + i, flowers=i != 1), f'grass_{i}')
     for i, kind in enumerate(('rock', 'bush', 'tree')):
         img = grass_block(30 + i, flowers=False)
-        d = ImageDraw.Draw(img)
         if kind == 'rock':
-            boulder(d, 96, 92, 62, 30 + i)
+            boulder(img, 96, 96, 60, 30 + i)
         elif kind == 'bush':
-            bush(d, 96, 100, 68, 30 + i)
+            bush(img, 96, 100, 66, 30 + i)
         else:
-            little_tree(d, 96, 96, 64)
+            tree(img, 96, 74, 64, 30 + i)
         finish(img, f'wall_{kind}')
+    water_tile()
     finish(sprite_lily(), 'lily')
-    scene_background()
+    finish(sprite_lily(flower=False), 'lily_pad')
+    # The game background (scene_bg) is hand-made art from assets/images/tiles/scene_bg.png, not generated here.
     print('tiles written to', os.path.normpath(OUT))
 
 

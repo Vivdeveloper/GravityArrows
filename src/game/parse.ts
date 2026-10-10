@@ -1,7 +1,7 @@
 import type { Level, LevelData, Mechanic, Position } from './types';
 
 const KNOWN_TILES = new Set([
-  '.', '#', '~', 'S', 'G', '*', 'k', 'D', 'b', 'X', 'x', '1', '2', '3', '4', 'C',
+  '.', '#', '~', 'S', 'G', '*', 'k', 'D', 'b', 'X', 'x', 'C',
   'I', 'c', '^', 'v', '<', '>', '!', 'J', 'B',
 ]);
 
@@ -17,7 +17,6 @@ export function parseLevel(data: LevelData): Level {
   const doors: Position[] = [];
   const buttons: Position[] = [];
   const gates: Position[] = [];
-  const teleporters: Position[] = [];
   const crates: Position[] = [];
   const cracks: Position[] = [];
   const spikes: Position[] = [];
@@ -26,8 +25,6 @@ export function parseLevel(data: LevelData): Level {
   let hasPads = false;
   let hasSprings = false;
   const itemIndex = new Int16Array(rows * cols).fill(-1);
-  const twinOf = new Int16Array(rows * cols).fill(-1);
-  const portalCells = new Map<string, number[]>();
   let hasWater = false;
 
   const add = (list: Position[], row: number, col: number) => {
@@ -60,13 +57,6 @@ export function parseLevel(data: LevelData): Level {
         case 'v':
         case '<':
         case '>': hasPads = true; break;
-        case '1':
-        case '2':
-        case '3':
-        case '4':
-          add(teleporters, row, col);
-          portalCells.set(ch, [...(portalCells.get(ch) ?? []), row * cols + col]);
-          break;
       }
     }
   });
@@ -76,18 +66,12 @@ export function parseLevel(data: LevelData): Level {
   if (stars.length > 30 || keys.length > 30 || doors.length > 30 || cracks.length > 30) {
     throw new Error(`Level ${data.id}: too many items for bitmask state`);
   }
-  for (const [digit, cells] of portalCells) {
-    if (cells.length !== 2) throw new Error(`Level ${data.id}: teleporter ${digit} must appear exactly twice`);
-    twinOf[cells[0]] = cells[1];
-    twinOf[cells[1]] = cells[0];
-  }
 
   const mechanics: Mechanic[] = [];
   if (stars.length) mechanics.push('stars');
   if (hasWater) mechanics.push('water');
   if (keys.length || doors.length) mechanics.push('keys');
   if (buttons.length || gates.length) mechanics.push('switches');
-  if (teleporters.length) mechanics.push('teleporters');
   if (crates.length) mechanics.push('crates');
   if (data.mode === 'gravity') mechanics.push('gravity');
   if (hasIce) mechanics.push('ice');
@@ -108,13 +92,11 @@ export function parseLevel(data: LevelData): Level {
     doors,
     buttons,
     gates,
-    teleporters,
     crates,
     cracks,
     spikes,
     bees,
     mechanics,
     itemIndex,
-    twinOf,
   };
 }

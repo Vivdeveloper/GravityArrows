@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { BubbleText } from '@/components/bubble-text';
@@ -6,6 +6,7 @@ import { CandyButton } from '@/components/candy-button';
 import { Avatar } from '@/components/avatar';
 import { CoinIcon, HomeIcon, PlayIcon, RestartIcon, TrophyIcon } from '@/components/icons';
 import { Overlay, Panel } from '@/components/panel';
+import { RewardedAdButton } from '@/components/rewarded-ad-button';
 import { StarRow } from '@/components/star-row';
 import { Fonts, Palette } from '@/constants/theme';
 import type { Skin } from '@/game/skins';
@@ -54,7 +55,8 @@ type CompleteProps = {
 };
 
 export function LevelCompleteOverlay({ level, stars, moves, timeMs, coinsEarned, skin, hasNext, onHome, onReplay, onNext }: CompleteProps) {
-  const { reduceMotion } = useGame();
+  const { reduceMotion, earnCoins } = useGame();
+  const [doubled, setDoubled] = useState(false);
   return (
     <Overlay>
       <StarRow stars={stars} size={64} animate={!reduceMotion} arc />
@@ -72,8 +74,18 @@ export function LevelCompleteOverlay({ level, stars, moves, timeMs, coinsEarned,
         <StatRow label="Time" value={formatTime(timeMs)} />
         <StatRow label="Moves" value={`${moves}`} />
         <StatRow label="Best is" value={`${level.par} moves`} />
-        <StatRow label="Coins" value={`+${coinsEarned}`} icon={<CoinIcon size={22} />} />
+        <StatRow label="Coins" value={`+${doubled ? coinsEarned * 2 : coinsEarned}`} icon={<CoinIcon size={22} />} />
       </Panel>
+      {coinsEarned > 0 && !doubled ? (
+        <RewardedAdButton
+          label="Double coins"
+          onReward={() => {
+            earnCoins(coinsEarned);
+            setDoubled(true);
+          }}
+          style={styles.adButton}
+        />
+      ) : null}
       <View style={styles.buttons}>
         <CandyButton size={72} color="blue" accessibilityLabel="Home" icon={<HomeIcon size={36} />} onPress={onHome} />
         <CandyButton size={72} color="orange" accessibilityLabel="Play again" icon={<RestartIcon size={36} />} onPress={onReplay} />
@@ -81,24 +93,6 @@ export function LevelCompleteOverlay({ level, stars, moves, timeMs, coinsEarned,
           <CandyButton size={72} color="green" accessibilityLabel="Next level" icon={<PlayIcon size={36} />} onPress={onNext} />
         ) : null}
       </View>
-    </Overlay>
-  );
-}
-
-export function OutOfMovesOverlay({ skin, onRetry, onLevels }: { skin: Skin; onRetry: () => void; onLevels: () => void }) {
-  return (
-    <Overlay>
-      <Ribbon text="Out of Moves!" color={Palette.orange} />
-      <Panel style={styles.panel}>
-        <View style={styles.heroRow}>
-          <Avatar skin={skin} size={100} tilt={4} />
-        </View>
-        <Text style={styles.message}>So close! Every try makes you better. Let&apos;s go again!</Text>
-      </Panel>
-      <View style={styles.buttons}>
-        <CandyButton color="green" label="Try Again" icon={<RestartIcon size={28} />} onPress={onRetry} style={styles.wide} />
-      </View>
-      <CandyButton color="blue" label="Levels" onPress={onLevels} style={styles.wide} />
     </Overlay>
   );
 }
@@ -176,6 +170,7 @@ const styles = StyleSheet.create({
   statValue: { fontFamily: Fonts.heavy, fontSize: 20, color: Palette.ink },
   buttons: { flexDirection: 'row', gap: 16, marginTop: 16, justifyContent: 'center' },
   wide: { minWidth: 220, marginTop: 4 },
+  adButton: { marginTop: 14 },
   message: { fontFamily: Fonts.bold, fontSize: 19, color: Palette.ink, textAlign: 'center', flexShrink: 1 },
   levelName: { fontFamily: Fonts.heavy, fontSize: 20, color: Palette.ink, textAlign: 'center' },
   tip: { fontFamily: Fonts.regular, fontSize: 16, color: Palette.inkSoft, textAlign: 'center', marginBottom: 6 },

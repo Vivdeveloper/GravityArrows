@@ -19,7 +19,6 @@ export type Mechanic =
   | 'water'
   | 'keys'
   | 'switches'
-  | 'teleporters'
   | 'crates'
   | 'gravity'
   | 'ice'
@@ -35,7 +34,6 @@ export type Mechanic =
  *   S  start          G  goal portal       *  star
  *   k  key            D  locked door (uses one key)
  *   b  switch button  X  gate, closed at start   x  gate, open at start
- *   1-4  teleporter pairs (each digit appears exactly twice)
  *   C  crate (pushable in walk mode, falls with gravity in gravity mode)
  *   I  ice: in walk mode you keep sliding across it
  *   c  cracked floor: breaks into a hole once you step off it
@@ -51,7 +49,7 @@ export type LevelData = {
   grid: string[];
   /** Fewest moves that solve the level (checked by the solver tests). */
   par: number;
-  /** Running out of moves before the goal means trying again. */
+  /** Finishing within this many moves earns 2 stars; more moves still finish the level with 1 star. */
   movesLimit: number;
   /** A short tip shown when a level introduces something new. */
   intro?: string;
@@ -69,7 +67,6 @@ export type Level = LevelData & {
   doors: Position[];
   buttons: Position[];
   gates: Position[];
-  teleporters: Position[];
   crates: Position[];
   cracks: Position[];
   spikes: Position[];
@@ -77,15 +74,13 @@ export type Level = LevelData & {
   mechanics: Mechanic[];
   /** For each cell (row * cols + col), the index of its item within its own list, or -1. */
   itemIndex: Int16Array;
-  /** For each teleporter cell, the cell index of its twin, or -1. */
-  twinOf: Int16Array;
 };
 
 export type Crate = Position & { id: number };
 
 export type Bee = Position & { id: number; dir: 1 | -1 };
 
-export type GameStatus = 'playing' | 'won' | 'out-of-moves';
+export type GameStatus = 'playing' | 'won';
 
 export type GameState = {
   player: Position;
@@ -117,15 +112,15 @@ export type GameEvent =
   | 'key'
   | 'door'
   | 'switch'
-  | 'teleport'
   | 'ice'
   | 'pad'
   | 'crack'
   | 'jump'
-  | 'win'
-  | 'out-of-moves';
+  /** Reached the portal before collecting every star. */
+  | 'portal-locked'
+  | 'win';
 
-export type PathStep = Position & { teleport?: boolean; jump?: boolean };
+export type PathStep = Position & { jump?: boolean };
 
 export type MoveResult = {
   state: GameState;

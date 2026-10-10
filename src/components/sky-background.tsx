@@ -9,7 +9,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { Ellipse, G, Path, Rect } from 'react-native-svg';
+import Svg, { Ellipse, Path } from 'react-native-svg';
 
 import { Palette } from '@/constants/theme';
 import { useGame } from '@/save/game-provider';
@@ -49,21 +49,6 @@ function DriftingCloud({ top, width, duration, delay }: { top: number; width: nu
 }
 
 /** Floating grassy island used as scenery. */
-export function FloatingIsland({ width }: { width: number }) {
-  return (
-    <Svg width={width} height={width * 0.8} viewBox="0 0 100 80">
-      <Path d="M8 30 L92 30 L80 58 L62 74 L40 76 L20 60 Z" fill={Palette.dirt} />
-      <Path d="M20 60 L40 76 L50 60 L36 52 Z" fill={Palette.dirtDark} opacity={0.5} />
-      <Rect x={4} y={22} width={92} height={14} rx={7} fill={Palette.grass} />
-      <Rect x={4} y={22} width={92} height={6} rx={3} fill="#8BE05C" />
-      <G>
-        <Rect x={68} y={6} width={4} height={18} fill="#7A4A2A" />
-        <Ellipse cx={70} cy={8} rx={10} ry={9} fill={Palette.grassDark} />
-      </G>
-    </Svg>
-  );
-}
-
 /** Sky gradient with drifting clouds and soft hills, shared by every screen. */
 export function SkyBackground({ hills = true }: { hills?: boolean }) {
   const { width, height } = useWindowDimensions();

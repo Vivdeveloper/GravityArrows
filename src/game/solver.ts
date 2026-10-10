@@ -13,21 +13,24 @@ export function stateKey(s: GameState, timed = false): string {
 
 export type Solution = { moves: Direction[]; explored: number };
 
-/** Breadth-first search for the shortest solution, ignoring the move limit. */
-export function solve(level: Level, maxStates = 500_000): Solution | null {
-  const start = createInitialState(level);
+/**
+ * Breadth-first search for the shortest solution. It pauses (yields) after every `slice`
+ * explored states, so a caller can spread a long search over several frames.
+ */
+function* search(level: Level, maxStates: number, start: GameState, slice: number): Generator<void, Solution | null> {
   // Spikes depend on the move number.
   const timed = level.spikes.length > 0;
   const seen = new Map<string, { prev: string | null; dir: Direction | null }>();
   const startKey = stateKey(start, timed);
   seen.set(startKey, { prev: null, dir: null });
   let frontier: { key: string; state: GameState }[] = [{ key: startKey, state: start }];
+  let sinceYield = 0;
 
   while (frontier.length) {
     const next: typeof frontier = [];
     for (const { key, state } of frontier) {
       for (const dir of DIRECTIONS) {
-        const result = move(level, state, dir, { ignoreMoveLimit: true });
+        const result = move(level, state, dir);
         if (!result.moved) continue;
         const k = stateKey(result.state, timed);
         if (seen.has(k)) continue;
@@ -42,9 +45,89 @@ export function solve(level: Level, maxStates = 500_000): Solution | null {
         }
         if (seen.size > maxStates) return null;
         next.push({ key: k, state: result.state });
+        if (++sinceYield >= slice) {
+          sinceYield = 0;
+          yield;
+        }
       }
     }
     frontier = next;
   }
   return null;
+}
+
+/** Breadth-first search for the shortest solution from `start` (the level's beginning by default). */
+export function solve(level: Level, maxStates = 500_000, start: GameState = createInitialState(level)): Solution | null {
+  const run = search(level, maxStates, start, Infinity);
+  let step = run.next();
+  while (!step.done) step = run.next();
+  return step.value;
+}
+
+/** States a hint search may explore away from the known route. */
+const HINT_STATES = 60_000;
+/** States explored between pauses, so the game keeps responding during a long hint search. */
+const HINT_SLICE = 700;
+
+const LETTER: Record<string, Direction> = { u: 'up', d: 'down', l: 'left', r: 'right' };
+
+/** Winning next moves already worked out for the current level, keyed by game state. */
+let hintCache: { levelId: number; next: Map<string, Direction> } | null = null;
+
+function remember(level: Level, next: Map<string, Direction>, from: GameState, moves: Direction[]) {
+  const timed = level.spikes.length > 0;
+  let s = from;
+  for (const dir of moves) {
+    next.set(stateKey(s, timed), dir);
+    s = move(level, s, dir).state;
+  }
+}
+
+/** Instant answer from the stored route (or earlier searches), if this state is on one. */
+function knownHint(level: Level, state: GameState): Direction | undefined {
+  if (hintCache?.levelId !== level.id) {
+    const next = new Map<string, Direction>();
+    // Every level ships its shortest route (generated levels and src/game/handmade-solutions.json);
+    // never solve the whole level here, which could freeze a phone.
+    if (level.solution) remember(level, next, createInitialState(level), [...level.solution].map((c) => LETTER[c]));
+    hintCache = { levelId: level.id, next };
+  }
+  return hintCache.next.get(stateKey(state, level.spikes.length > 0));
+}
+
+/**
+ * The next move of a shortest way to win from where the player is now, or null when no way
+ * to win was found from here (e.g. a crate is stuck): restart. Runs to completion; the game
+ * uses nextHintAsync so long searches never freeze the screen.
+ */
+export function nextHint(level: Level, state: GameState): Direction | null {
+  if (state.status !== 'playing') return null;
+  const known = knownHint(level, state);
+  if (known) return known;
+  const found = solve(level, HINT_STATES, state);
+  if (!found) return null;
+  remember(level, hintCache!.next, state, found.moves);
+  return found.moves[0];
+}
+
+/**
+ * Like nextHint, but a search off the known route pauses every few thousand states so
+ * touches and animations keep running. Resolves undefined if `cancelled()` turns true
+ * (the player moved or restarted meanwhile).
+ */
+export async function nextHintAsync(level: Level, state: GameState, cancelled: () => boolean): Promise<Direction | null | undefined> {
+  if (state.status !== 'playing') return null;
+  const known = knownHint(level, state);
+  if (known) return known;
+  const run = search(level, HINT_STATES, state, HINT_SLICE);
+  let step = run.next();
+  while (!step.done) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (cancelled()) return undefined;
+    step = run.next();
+  }
+  const found = step.value;
+  if (!found) return null;
+  remember(level, hintCache!.next, state, found.moves);
+  return found.moves[0];
 }

@@ -1,8 +1,10 @@
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { buzz, playSound } from '@/audio/feedback';
+import { REWARDED_COINS } from '@/ads/config';
 import { Avatar } from '@/components/avatar';
 import { CheckIcon, CoinIcon } from '@/components/icons';
+import { RewardedAdButton } from '@/components/rewarded-ad-button';
 import { ScreenShell } from '@/components/screen-shell';
 import { Fonts, MaxContentWidth, Palette } from '@/constants/theme';
 import { SKINS, type Skin } from '@/game/skins';
@@ -10,7 +12,7 @@ import { useGame } from '@/save/game-provider';
 import { COINS_PER_STAR } from '@/save/progress';
 
 export default function SkinsScreen() {
-  const { save, buySkin, selectSkin } = useGame();
+  const { save, buySkin, selectSkin, earnCoins } = useGame();
   const { width } = useWindowDimensions();
   const cardWidth = Math.floor((Math.min(width, MaxContentWidth) - 32 - 12) / 2);
 
@@ -30,6 +32,11 @@ export default function SkinsScreen() {
     <ScreenShell title="Skins" showCoins>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Text style={styles.hint}>Earn {COINS_PER_STAR} coins for every new star, then pick a new friend!</Text>
+        <RewardedAdButton
+          label={`Watch a video +${REWARDED_COINS}`}
+          onReward={() => earnCoins(REWARDED_COINS)}
+          style={styles.adButton}
+        />
         <View style={styles.grid}>
           {SKINS.map((skin) => {
             const owned = save.ownedSkins.includes(skin.id);
@@ -78,6 +85,7 @@ export default function SkinsScreen() {
 }
 
 const styles = StyleSheet.create({
+  adButton: { alignSelf: 'center', marginBottom: 12 },
   scroll: { padding: 16, paddingBottom: 40, gap: 12 },
   hint: {
     fontFamily: Fonts.bold,

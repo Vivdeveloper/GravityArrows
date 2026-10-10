@@ -72,3 +72,47 @@ export function starStamp(delay: number) {
     };
   };
 }
+
+/** A cracked tile shudders, then crumbles and drops out of the board. */
+export function crackCrumble(): LayoutAnimation {
+  'worklet';
+  return {
+    initialValues: { opacity: 1, transform: [{ translateX: 0 }, { translateY: 0 }, { rotate: '0deg' }] },
+    animations: {
+      opacity: withDelay(260, withTiming(0, { duration: 260 })),
+      transform: [
+        {
+          translateX: withSequence(
+            withTiming(-3, { duration: 45 }),
+            withTiming(3, { duration: 45 }),
+            withTiming(-2, { duration: 45 }),
+            withTiming(0, { duration: 45 }),
+          ),
+        },
+        { translateY: withDelay(180, withTiming(34, { duration: 340, easing: Easing.in(Easing.quad) })) },
+        { rotate: withDelay(180, withTiming('9deg', { duration: 340 })) },
+      ],
+    },
+  };
+}
+
+/** The new look of a changing tile (gate, button, spikes, portal) slides up into place. */
+export function tileSwapIn(): LayoutAnimation {
+  'worklet';
+  return {
+    initialValues: { opacity: 0, transform: [{ translateY: 8 }] },
+    animations: {
+      opacity: withTiming(1, { duration: 180 }),
+      transform: [{ translateY: withTiming(0, { duration: 220, easing: Easing.out(Easing.back(2)) }) }],
+    },
+  };
+}
+
+/** The old look of a changing tile fades out underneath the new one. */
+export function tileSwapOut(): LayoutAnimation {
+  'worklet';
+  return {
+    initialValues: { opacity: 1 },
+    animations: { opacity: withTiming(0, { duration: 200 }) },
+  };
+}

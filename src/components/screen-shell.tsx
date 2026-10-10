@@ -21,7 +21,7 @@ export function ScreenShell({ title, children, showCoins }: Props) {
   return (
     <View style={styles.root}>
       <SkyBackground />
-      <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+      <SafeAreaView style={styles.safe} edges={['top', 'left', 'right', 'bottom']}>
         <View style={styles.header}>
           <CandyButton
             size={50}
@@ -42,7 +42,7 @@ export function ScreenShell({ title, children, showCoins }: Props) {
   );
 }
 
-export function CoinBadge() {
+function CoinBadge() {
   const { save } = useGame();
   return (
     <View style={styles.coins} accessible accessibilityLabel={`${save.coins} coins`}>

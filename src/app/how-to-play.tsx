@@ -1,6 +1,8 @@
+import { type ReactNode } from 'react';
 import { Image, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ImageSourcePropType } from 'react-native';
 
 import { Avatar } from '@/components/avatar';
+import { LightbulbIcon } from '@/components/icons';
 import { BLOCK_RATIO, SPRITES, TILES } from '@/components/game/tile-images';
 import { BubbleText } from '@/components/bubble-text';
 import { INK } from '@/components/comic-button';
@@ -29,14 +31,25 @@ function Sprite({ source }: { source: ImageSourcePropType }) {
   return <Image source={source} style={{ width: ART, height: ART }} resizeMode="contain" />;
 }
 
+const DEMO = ICON + 6;
+
+/** One square of the example maze: the painted tile's top face, with something standing on it. */
+function DemoTile({ floor, children }: { floor: ImageSourcePropType; children?: ReactNode }) {
+  return (
+    <View style={styles.demoTile}>
+      <Image source={floor} style={styles.demoFloor} resizeMode="stretch" />
+      {children}
+    </View>
+  );
+}
+
 const THINGS = [
   { art: <Sprite source={SPRITES.star} />, title: 'Stars', sound: 'SHINY!', color: '#FFC93C', text: 'Grab every star before the portal opens.' },
   { art: <Block source={TILES.goalOn} />, title: 'Portal', sound: 'WHOOSH!', color: '#36B8F5', text: 'Your goal! It glows when all stars are found.' },
-  { art: <Block source={TILES.wall} />, title: 'Rocks', sound: 'THUD!', color: '#8D99AE', text: 'Solid stone. Find a way around.' },
+  { art: <Block source={TILES.wallRock} />, title: 'Rocks & trees', sound: 'THUD!', color: '#8D99AE', text: 'Rocks, bushes and trees block the way. Go around.' },
   { art: <Sprite source={SPRITES.key} />, title: 'Keys', sound: 'CLICK!', color: '#FF9F1C', text: 'Each key unlocks one wooden door.' },
   { art: <Block source={TILES.buttonUp} />, title: 'Buttons', sound: 'BOOP!', color: '#FF5A5F', text: 'Step on one to flip the purple gates.' },
   { art: <Block source={TILES.gateClosed} />, title: 'Gates', sound: 'CLANG!', color: '#9B5CF0', text: 'Closed gates block you. Open ones let you pass.' },
-  { art: <Block source={TILES.swirl1} />, title: 'Swirls', sound: 'ZAP!', color: '#FF4FA3', text: 'Zap to the swirl with the same colour.' },
   { art: <Sprite source={SPRITES.crate} />, title: 'Crates', sound: 'BONK!', color: '#C98A4B', text: 'Walk into a crate to push it.' },
   { art: <Block source={TILES.ice} />, title: 'Ice', sound: 'WHEEE!', color: '#5CC8F2', text: 'Slippery! You slide until something stops you.' },
   { art: <Block source={TILES.crack} />, title: 'Cracks', sound: 'CRUNCH!', color: '#E07A3A', text: 'Breaks after you step off. Cross it only once!' },
@@ -57,17 +70,15 @@ export default function HowToPlayScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <Panel style={styles.panel}>
           <View style={styles.demo} accessible accessibilityLabel="Hero, path, star, portal">
-            <View style={styles.demoTile}>
+            <DemoTile floor={TILES.grass1}>
               <Avatar skin={skin} size={ICON} />
-            </View>
-            <View style={styles.demoTile} />
-            <View style={styles.demoTile} />
-            <View style={styles.demoTile}>
+            </DemoTile>
+            <DemoTile floor={TILES.grass0} />
+            <DemoTile floor={TILES.grass1} />
+            <DemoTile floor={TILES.grass2}>
               <Image source={SPRITES.star} style={{ width: ICON - 4, height: ICON - 4 }} />
-            </View>
-            <View style={styles.demoTile}>
-              <Image source={TILES.goalOn} style={{ width: ICON / BLOCK_RATIO, height: ICON }} />
-            </View>
+            </DemoTile>
+            <DemoTile floor={TILES.goalOn} />
           </View>
           {STEPS.map((step, i) => (
             <View key={step.text} style={styles.step}>
@@ -85,7 +96,7 @@ export default function HowToPlayScreen() {
             <View style={styles.gravityIcons}>
               <Image source={SPRITES.crate} style={{ width: 44, height: 44 }} />
             </View>
-            <Text style={styles.body}>
+            <Text style={[styles.body, styles.wrap]}>
               In the Sky Islands, each swipe points gravity that way. You slide until you hit something, and crates fall
               too! Use walls and crates to stop exactly where you need.
             </Text>
@@ -122,9 +133,15 @@ export default function HowToPlayScreen() {
         <Panel style={styles.panel}>
           <Text style={styles.heading}>Earn stars</Text>
           <Text style={styles.body}>
-            Finish in the fewest moves for 3 stars. Watch the &quot;Moves left&quot; counter. If it reaches zero, just
-            try again!
+            Every level you finish gives you a star. Use fewer moves to get all 3! You can take as many moves as you
+            like.
           </Text>
+          <View style={styles.gravityRow}>
+            <View style={[styles.gravityIcons, { backgroundColor: '#FFE9A8' }]}>
+              <LightbulbIcon size={34} color="#E0A100" />
+            </View>
+            <Text style={[styles.body, styles.wrap]}>Stuck? Tap the yellow lightbulb and an arrow shows you where to go!</Text>
+          </View>
         </Panel>
       </ScrollView>
     </ScreenShell>
@@ -143,19 +160,22 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   demoTile: {
-    width: ICON + 6,
-    height: ICON + 6,
+    width: DEMO,
+    height: DEMO,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F5DFAE',
     borderRadius: 10,
+    overflow: 'hidden',
   },
+  // Tile art is a square top face with the cliff side below it; show just the top.
+  demoFloor: { position: 'absolute', top: 0, left: 0, width: DEMO, height: DEMO * BLOCK_RATIO },
   step: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   num: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
   numText: { fontFamily: Fonts.heavy, color: Palette.white, fontSize: 22 },
   stepText: { fontFamily: Fonts.bold, fontSize: 20, color: Palette.ink, flexShrink: 1 },
   heading: { fontFamily: Fonts.heavy, fontSize: 22, color: Palette.ink },
   body: { fontFamily: Fonts.regular, fontSize: 16, color: Palette.inkSoft, lineHeight: 22 },
+  wrap: { flex: 1 },
   gravityRow: { flexDirection: 'row', gap: 12, alignItems: 'center' },
   gravityIcons: {
     width: 56,

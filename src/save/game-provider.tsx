@@ -2,6 +2,7 @@ import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, 
 import { useReducedMotion } from 'react-native-reanimated';
 
 import {
+  addCoins,
   applyLevelResult,
   buySkin as buySkinPure,
   DEFAULT_SAVE,
@@ -20,8 +21,10 @@ type GameContextValue = {
   completeLevel: (levelId: number, stars: number, moves: number) => LevelResult;
   buySkin: (skinId: string) => boolean;
   selectSkin: (skinId: string) => void;
+  earnCoins: (amount: number) => void;
   updateSettings: (patch: Partial<Settings>) => void;
   markIntroSeen: (levelId: number) => void;
+  markRemindersAsked: () => void;
   resetProgress: () => Promise<void>;
 };
 
@@ -73,6 +76,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const selectSkin = useCallback((skinId: string) => commit(selectSkinPure(saveRef.current, skinId)), [commit]);
 
+  const earnCoins = useCallback((amount: number) => commit(addCoins(saveRef.current, amount)), [commit]);
+
   const updateSettings = useCallback(
     (patch: Partial<Settings>) => commit({ ...saveRef.current, settings: { ...saveRef.current.settings, ...patch } }),
     [commit],
@@ -85,6 +90,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
     },
     [commit],
   );
+
+  const markRemindersAsked = useCallback(() => {
+    if (!saveRef.current.remindersAsked) commit({ ...saveRef.current, remindersAsked: true });
+  }, [commit]);
 
   const resetProgress = useCallback(async () => {
     await clearSave();
@@ -100,11 +109,13 @@ export function GameProvider({ children }: { children: ReactNode }) {
       completeLevel,
       buySkin,
       selectSkin,
+      earnCoins,
       updateSettings,
       markIntroSeen,
+      markRemindersAsked,
       resetProgress,
     }),
-    [loaded, save, systemReduceMotion, completeLevel, buySkin, selectSkin, updateSettings, markIntroSeen, resetProgress],
+    [loaded, save, systemReduceMotion, completeLevel, buySkin, selectSkin, earnCoins, updateSettings, markIntroSeen, markRemindersAsked, resetProgress],
   );
 
   return <GameContext value={value}>{children}</GameContext>;

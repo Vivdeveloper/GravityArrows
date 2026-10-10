@@ -3,15 +3,14 @@ import { describe, expect, it } from '@jest/globals';
 import { createInitialState, move } from '../engine';
 import { getLevel, HANDMADE_COUNT, LEVEL_COUNT, LEVEL_DATA, WORLDS } from '../levels';
 import { parseLevel } from '../parse';
-import { solve } from '../solver';
+import { nextHint, nextHintAsync, solve } from '../solver';
 import type { Level, Mechanic } from '../types';
 
-/** The same level with one mechanic removed (doors/gates become walls, keys/buttons/teleporters/crates vanish). */
+/** The same level with one mechanic removed (doors/gates become walls, keys/buttons/crates vanish). */
 function without(level: Level, mechanic: Mechanic): Level {
   const replace: Partial<Record<Mechanic, (ch: string) => string>> = {
     keys: (ch) => (ch === 'D' ? '#' : ch === 'k' ? '.' : ch),
     switches: (ch) => (ch === 'X' || ch === 'x' ? '#' : ch === 'b' ? '.' : ch),
-    teleporters: (ch) => (/[1-4]/.test(ch) ? '.' : ch),
     crates: (ch) => (ch === 'C' ? '.' : ch),
   };
   const f = replace[mechanic]!;
@@ -47,7 +46,6 @@ describe('level set', () => {
     expect(firstUse('stars')).toBe(1);
     expect(firstUse('keys')).toBe(11);
     expect(firstUse('switches')).toBe(16);
-    expect(firstUse('teleporters')).toBe(21);
     expect(firstUse('crates')).toBe(28);
     expect(firstUse('gravity')).toBe(36);
     expect(LEVELS.slice(35).every((l) => l.mode === 'gravity')).toBe(true);
@@ -79,7 +77,7 @@ describe.each(LEVELS.map((l) => [l.id, l.name, l] as const))('level %i "%s"', (_
   });
 
   it('really needs the mechanics it features', () => {
-    for (const m of ['keys', 'switches', 'teleporters'] as const) {
+    for (const m of ['keys', 'switches'] as const) {
       if (level.mechanics.includes(m)) expect(solve(without(level, m), 1_000_000)).toBeNull();
     }
     if (level.mechanics.includes('crates')) {
@@ -141,5 +139,76 @@ describe('generated levels', () => {
   it.each(generated.filter((_, i) => i % 25 === 0).map((d) => [d.id]))('level %i par is the true shortest solution', (id) => {
     const level = getLevel(id)!;
     expect(solve(level, 200_000)?.moves.length).toBe(level.par);
+  });
+});
+
+describe('hints', () => {
+  /** Follows hints from the given state until the level is won (or hints run out). */
+  function followHints(level: Level, from = createInitialState(level)) {
+    let state = from;
+    for (let i = 0; i < 300 && state.status === 'playing'; i++) {
+      const dir = nextHint(level, state);
+      if (!dir) break;
+      state = move(level, state, dir).state;
+    }
+    return state;
+  }
+
+  it('following hints from the start wins in the fewest moves', () => {
+    for (let id = 1; id <= LEVEL_COUNT; id += 37) {
+      const level = getLevel(id)!;
+      const end = followHints(level);
+      expect(end.status).toBe('won');
+      expect(end.moves).toBe(level.par);
+    }
+  });
+
+  it('finds the way back after a wrong move', () => {
+    const level = getLevel(2)!;
+    let state = createInitialState(level);
+    for (const dir of ['down', 'down'] as const) state = move(level, state, dir).state;
+    expect(followHints(level, state).status).toBe('won');
+  });
+
+  it('gives no hint when the goal can no longer be reached (time to restart)', () => {
+    const blocked = parseLevel({ id: 9002, name: 'blocked', mode: 'walk', grid: ['S#G'], par: 1, movesLimit: 9 });
+    expect(nextHint(blocked, createInitialState(blocked))).toBeNull();
+  });
+
+  it('every hand-made level ships its shortest route, so the first hint is instant', () => {
+    for (let id = 1; id <= HANDMADE_COUNT; id++) {
+      const level = getLevel(id)!;
+      expect(level.solution).toHaveLength(level.par);
+      let state = createInitialState(level);
+      for (const ch of level.solution!) state = move(level, state, ({ u: 'up', d: 'down', l: 'left', r: 'right' } as const)[ch as 'u']).state;
+      expect(state.status).toBe('won');
+    }
+  });
+
+  it('the background search gives the same hint as the instant one', async () => {
+    const level = getLevel(33)!;
+    let state = createInitialState(level);
+    for (const dir of ['down', 'right', 'up', 'left'] as const) state = move(level, state, dir).state;
+    const sync = nextHint(level, state);
+    const fresh = getLevel(34)!; // different level resets the cache, then back to 33 below
+    nextHint(fresh, createInitialState(fresh));
+    expect(await nextHintAsync(level, state, () => false)).toBe(sync);
+  });
+
+  it('a long background search pauses and can be cancelled', async () => {
+    // Lots of stars in an open field with the portal walled off: a huge search with no answer.
+    const level = parseLevel({
+      id: 9003,
+      name: 'walled',
+      mode: 'walk',
+      grid: ['S*.*.*.', '.*.*.*.', '*.*.*.*', '.*.*.*.', '.......', '#######', '.....#G'],
+      par: 1,
+      movesLimit: 9,
+    });
+    // Not on any stored route, so it has to search; cancelling stops it.
+    let checks = 0;
+    const result = await nextHintAsync(level, createInitialState(level), () => ++checks > 2);
+    expect(result).toBeUndefined();
+    expect(checks).toBe(3);
   });
 });

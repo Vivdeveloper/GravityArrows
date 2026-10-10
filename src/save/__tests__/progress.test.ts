@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
+  addCoins,
   applyLevelResult,
   buySkin,
   COINS_PER_STAR,
@@ -47,9 +48,11 @@ describe('level results', () => {
     expect(applyLevelResult(save, 3, 3, 10).save.unlockedLevel).toBe(10);
   });
 
-  it('does not unlock past the last level', () => {
+  it('marks the game finished after the last level so new levels from an update open', () => {
     const save = { ...DEFAULT_SAVE, unlockedLevel: LEVEL_COUNT };
-    expect(applyLevelResult(save, LEVEL_COUNT, 3, 10).save.unlockedLevel).toBe(LEVEL_COUNT);
+    expect(applyLevelResult(save, LEVEL_COUNT, 3, 10).save.unlockedLevel).toBe(LEVEL_COUNT + 1);
+    const done = { ...DEFAULT_SAVE, unlockedLevel: LEVEL_COUNT + 1 };
+    expect(applyLevelResult(done, LEVEL_COUNT, 3, 10).save.unlockedLevel).toBe(LEVEL_COUNT + 1);
   });
 });
 
@@ -82,10 +85,35 @@ describe('skins', () => {
   });
 });
 
+describe('bonus coins', () => {
+  it('adds whole positive amounts only', () => {
+    expect(addCoins({ ...DEFAULT_SAVE, coins: 10 }, 30).coins).toBe(40);
+    expect(addCoins({ ...DEFAULT_SAVE, coins: 10 }, 12.9).coins).toBe(22);
+    expect(addCoins({ ...DEFAULT_SAVE, coins: 10 }, 0).coins).toBe(10);
+    expect(addCoins({ ...DEFAULT_SAVE, coins: 10 }, -50).coins).toBe(10);
+  });
+});
+
+describe('reminder settings', () => {
+  it('reminders default on, permission not yet asked, and survive a save round-trip', () => {
+    expect(DEFAULT_SAVE.settings.reminders).toBe(true);
+    expect(DEFAULT_SAVE.remindersAsked).toBe(false);
+    const saved = sanitizeSave({ ...DEFAULT_SAVE, remindersAsked: true, settings: { ...DEFAULT_SAVE.settings, reminders: false } });
+    expect(saved.remindersAsked).toBe(true);
+    expect(saved.settings.reminders).toBe(false);
+    expect(sanitizeSave({}).settings.reminders).toBe(true);
+  });
+});
+
 describe('sanitizeSave', () => {
   it('falls back to defaults for garbage', () => {
     expect(sanitizeSave(null)).toEqual(DEFAULT_SAVE);
     expect(sanitizeSave('nope')).toEqual(DEFAULT_SAVE);
+  });
+
+  it('unlocks past the highest beaten level, repairing saves that capped it', () => {
+    expect(sanitizeSave({ unlockedLevel: 3, levelStars: { 7: 2 } }).unlockedLevel).toBe(8);
+    expect(sanitizeSave({ unlockedLevel: LEVEL_COUNT, levelStars: { [LEVEL_COUNT]: 1 } }).unlockedLevel).toBe(LEVEL_COUNT + 1);
   });
 
   it('drops invalid values but keeps valid ones', () => {
@@ -97,12 +125,12 @@ describe('sanitizeSave', () => {
       selectedSkin: 'ghost',
       settings: { sound: false, music: 'yes' },
     });
-    expect(save.unlockedLevel).toBe(LEVEL_COUNT);
+    expect(save.unlockedLevel).toBe(LEVEL_COUNT + 1);
     expect(save.levelStars).toEqual({ 1: 3 });
     expect(save.coins).toBe(0);
     expect(save.ownedSkins).toEqual(['leo', 'mia', 'kofi', 'zara', 'robo']);
     expect(save.selectedSkin).toBe('leo');
-    expect(save.settings).toEqual({ sound: false, music: true, vibration: true, reducedMotion: false });
+    expect(save.settings).toEqual({ sound: false, music: true, vibration: true, reducedMotion: false, reminders: true });
   });
 });
 

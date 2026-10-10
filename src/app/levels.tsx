@@ -1,13 +1,13 @@
 import { router } from 'expo-router';
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useRef } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import { playSound } from '@/audio/feedback';
+import { playSound, TAP_GAP_MS } from '@/audio/feedback';
 import { INK } from '@/components/comic-button';
 import { LockIcon } from '@/components/icons';
 import { ScreenShell } from '@/components/screen-shell';
 import { Fonts, MaxContentWidth, Palette } from '@/constants/theme';
-import { LEVEL_DATA, WORLDS, type World } from '@/game/levels';
+import { LEVEL_COUNT, LEVEL_DATA, WORLDS, type World } from '@/game/levels';
 import { useGame } from '@/save/game-provider';
 
 const COLUMNS = 5;
@@ -110,10 +110,12 @@ const WorldSection = memo(function WorldSection({ world, index, size, cellHeight
 
 export default function LevelSelectScreen() {
   const { save } = useGame();
+  const lastOpen = useRef(0);
   const { width } = useWindowDimensions();
   const size = Math.floor((Math.min(width, MaxContentWidth) - PADDING * 2 - GAP * (COLUMNS - 1)) / COLUMNS);
   const cellHeight = Math.round(size * 0.9);
-  const currentWorld = Math.max(0, WORLDS.findIndex((w) => save.unlockedLevel >= w.first && save.unlockedLevel <= w.last));
+  const current = Math.min(save.unlockedLevel, LEVEL_COUNT);
+  const currentWorld = Math.max(0, WORLDS.findIndex((w) => current >= w.first && current <= w.last));
 
   const offsets = useMemo(() => {
     const out: number[] = [];
@@ -126,6 +128,10 @@ export default function LevelSelectScreen() {
   }, [cellHeight]);
 
   const onOpen = (id: number) => {
+    // A quick double tap would open the level twice.
+    const now = Date.now();
+    if (now - lastOpen.current < TAP_GAP_MS) return;
+    lastOpen.current = now;
     playSound('tap', save.settings);
     router.push({ pathname: '/play/[id]', params: { id: String(id) } });
   };

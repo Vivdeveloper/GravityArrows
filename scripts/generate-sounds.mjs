@@ -99,10 +99,6 @@ const sounds = {
     tone(o, { dur: 0.08, from: 420, wave: 'square', vol: 0.25 });
     tone(o, { start: 0.08, dur: 0.1, from: 640, wave: 'square', vol: 0.25 });
   }),
-  teleport: render(0.42, (o) => {
-    tone(o, { dur: 0.4, from: 300, to: 1600, vol: 0.3 });
-    tone(o, { dur: 0.4, from: 450, to: 2400, wave: 'triangle', vol: 0.15 });
-  }),
   win: render(1.1, (o) => {
     ['C5', 'E5', 'G5'].forEach((n, i) => tone(o, { start: i * 0.12, dur: 0.2, from: note(n), wave: 'triangle', vol: 0.4 }));
     ['C6', 'E5', 'G5'].forEach((n) => tone(o, { start: 0.36, dur: 0.7, from: note(n), wave: 'triangle', vol: 0.3 }));
@@ -119,9 +115,6 @@ const sounds = {
   zip: render(0.22, (o) => {
     tone(o, { dur: 0.2, from: 500, to: 1400, wave: 'square', vol: 0.15 });
     noise(o, { dur: 0.2, vol: 0.2, lowpass: 0.3 });
-  }),
-  oops: render(0.6, (o) => {
-    ['G4', 'E4', 'C4'].forEach((n, i) => tone(o, { start: i * 0.15, dur: 0.22, from: note(n), wave: 'triangle', vol: 0.35 }));
   }),
 };
 

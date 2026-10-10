@@ -1,9 +1,9 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import Svg, { Circle, Defs, Pattern, Rect } from 'react-native-svg';
 
-import { playSound } from '@/audio/feedback';
+import { playSound, TAP_GAP_MS } from '@/audio/feedback';
 import { useGame } from '@/save/game-provider';
 
 export const INK = '#13202E';
@@ -42,6 +42,7 @@ export function Halftone({ radius, opacity = 0.22 }: { radius: number; opacity?:
 export function ComicButton({ onPress, face, edge, children, radius, accessibilityLabel, style, faceStyle, depth = 8 }: Props) {
   const { save, reduceMotion } = useGame();
   const pressed = useSharedValue(0);
+  const lastPress = useRef(0);
   const faceAnim = useAnimatedStyle(() => ({ transform: [{ translateY: pressed.value * (depth - 2) }] }));
 
   return (
@@ -52,6 +53,10 @@ export function ComicButton({ onPress, face, edge, children, radius, accessibili
       onPressIn={() => pressed.set(reduceMotion ? 1 : withSpring(1, { duration: 120 }))}
       onPressOut={() => pressed.set(reduceMotion ? 0 : withSpring(0, { duration: 200 }))}
       onPress={() => {
+        // A quick double tap would run the action (and its sound) twice, e.g. open a level twice.
+        const now = Date.now();
+        if (now - lastPress.current < TAP_GAP_MS) return;
+        lastPress.current = now;
         playSound('tap', save.settings);
         onPress();
       }}
