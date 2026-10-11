@@ -1,0 +1,6 @@
+{
+  "name": "arrow-keys",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Arrow keys and WASD from a hardware keyboard, for Gravity Arrows. See docs/controls.md."
+}

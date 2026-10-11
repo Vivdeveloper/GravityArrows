@@ -4,11 +4,11 @@ import { StyleSheet, Text, View } from 'react-native';
 import { BubbleText } from '@/components/bubble-text';
 import { CandyButton } from '@/components/candy-button';
 import { Avatar } from '@/components/avatar';
-import { CoinIcon, HomeIcon, PlayIcon, RestartIcon, TrophyIcon } from '@/components/icons';
+import { CoinIcon, FootprintsIcon, HomeIcon, LevelsIcon, LightbulbIcon, PlayIcon, RestartIcon, StarIcon, TrophyIcon } from '@/components/icons';
 import { Overlay, Panel } from '@/components/panel';
 import { RewardedAdButton } from '@/components/rewarded-ad-button';
 import { StarRow } from '@/components/star-row';
-import { Fonts, Palette } from '@/constants/theme';
+import { type ButtonColor, Fonts, Palette } from '@/constants/theme';
 import type { Skin } from '@/game/skins';
 import { LEVEL_COUNT } from '@/game/levels';
 import type { Level } from '@/game/types';
@@ -32,6 +32,29 @@ function StatRow({ label, value, icon }: { label: string; value: string; icon?: 
         {icon}
         <Text style={styles.statValue}>{value}</Text>
       </View>
+    </View>
+  );
+}
+
+/** A round button with its name written underneath, so children who can't read icons yet still know. */
+function RoundAction({
+  color,
+  icon,
+  label,
+  onPress,
+  big,
+}: {
+  color: ButtonColor;
+  icon: ReactNode;
+  label: string;
+  onPress: () => void;
+  /** The main action (Next): a little bigger than the others. */
+  big?: boolean;
+}) {
+  return (
+    <View style={styles.action}>
+      <CandyButton size={big ? 84 : 72} color={color} accessibilityLabel={label} icon={icon} onPress={onPress} />
+      <BubbleText size={18}>{label}</BubbleText>
     </View>
   );
 }
@@ -86,12 +109,10 @@ export function LevelCompleteOverlay({ level, stars, moves, timeMs, coinsEarned,
           style={styles.adButton}
         />
       ) : null}
-      <View style={styles.buttons}>
-        <CandyButton size={72} color="blue" accessibilityLabel="Home" icon={<HomeIcon size={36} />} onPress={onHome} />
-        <CandyButton size={72} color="orange" accessibilityLabel="Play again" icon={<RestartIcon size={36} />} onPress={onReplay} />
-        {hasNext ? (
-          <CandyButton size={72} color="green" accessibilityLabel="Next level" icon={<PlayIcon size={36} />} onPress={onNext} />
-        ) : null}
+      <View style={styles.actions}>
+        <RoundAction color="blue" label="Home" icon={<HomeIcon size={36} />} onPress={onHome} />
+        <RoundAction color="orange" label="Replay" icon={<RestartIcon size={36} />} onPress={onReplay} />
+        {hasNext ? <RoundAction big color="green" label="Next" icon={<PlayIcon size={42} />} onPress={onNext} /> : null}
       </View>
     </Overlay>
   );
@@ -99,26 +120,56 @@ export function LevelCompleteOverlay({ level, stars, moves, timeMs, coinsEarned,
 
 type PauseProps = {
   level: Level;
+  skin: Skin;
+  starsGot: number;
+  moves: number;
   onResume: () => void;
   onRestart: () => void;
   onLevels: () => void;
   onHome: () => void;
 };
 
-export function PauseOverlay({ level, onResume, onRestart, onLevels, onHome }: PauseProps) {
+export function PauseOverlay({ level, skin, starsGot, moves, onResume, onRestart, onLevels, onHome }: PauseProps) {
   return (
     <Overlay>
       <Ribbon text="Paused" color={Palette.blue} />
-      <Panel style={[styles.panel, styles.menu]}>
-        <Text style={styles.levelName}>
-          Level {level.id}: {level.name}
-        </Text>
-        {level.intro ? <Text style={styles.tip}>Tip: {level.intro}</Text> : null}
-        <CandyButton color="green" label="Resume" icon={<PlayIcon size={26} />} onPress={onResume} />
-        <CandyButton color="orange" label="Restart" icon={<RestartIcon size={26} />} onPress={onRestart} />
-        <CandyButton color="purple" label="Levels" onPress={onLevels} />
-        <CandyButton color="blue" label="Home" icon={<HomeIcon size={26} />} onPress={onHome} />
+      <Panel style={styles.panel}>
+        <View style={styles.pauseHeader}>
+          <Avatar skin={skin} size={80} tilt={-4} />
+          <View style={styles.pauseInfo}>
+            <Text style={styles.pauseLevel}>Level {level.id}</Text>
+            <Text style={styles.pauseName} numberOfLines={1}>
+              {level.name}
+            </Text>
+            <View style={styles.pauseChips}>
+              <View style={styles.pauseChip} accessible accessibilityLabel={`${starsGot} of ${level.stars.length} stars`}>
+                <StarIcon size={18} />
+                <Text style={styles.pauseChipText}>
+                  {starsGot}/{level.stars.length}
+                </Text>
+              </View>
+              <View style={styles.pauseChip} accessible accessibilityLabel={`${moves} moves`}>
+                <FootprintsIcon size={18} color={Palette.inkSoft} />
+                <Text style={styles.pauseChipText}>{moves}</Text>
+              </View>
+            </View>
+          </View>
+        </View>
+        {level.intro ? (
+          <View style={styles.tipCard}>
+            <View style={styles.tipBulb}>
+              <LightbulbIcon size={22} />
+            </View>
+            <Text style={styles.tipText}>{level.intro}</Text>
+          </View>
+        ) : null}
+        <CandyButton color="green" label="Resume" icon={<PlayIcon size={28} />} onPress={onResume} />
       </Panel>
+      <View style={styles.actions}>
+        <RoundAction color="orange" label="Restart" icon={<RestartIcon size={34} />} onPress={onRestart} />
+        <RoundAction color="purple" label="Levels" icon={<LevelsIcon size={32} />} onPress={onLevels} />
+        <RoundAction color="blue" label="Home" icon={<HomeIcon size={34} />} onPress={onHome} />
+      </View>
     </Overlay>
   );
 }
@@ -153,7 +204,6 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '-3deg' }],
   },
   panel: { width: '100%', paddingTop: 26, gap: 8 },
-  menu: { gap: 6 },
   heroRow: { alignItems: 'center', marginBottom: 4 },
   trophyRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6 },
   stat: {
@@ -169,11 +219,46 @@ const styles = StyleSheet.create({
   statValueWrap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   statValue: { fontFamily: Fonts.heavy, fontSize: 20, color: Palette.ink },
   buttons: { flexDirection: 'row', gap: 16, marginTop: 16, justifyContent: 'center' },
+  actions: { flexDirection: 'row', gap: 22, marginTop: 18, justifyContent: 'center', alignItems: 'flex-end' },
+  action: { alignItems: 'center', gap: 4 },
+  pauseHeader: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 2 },
+  pauseInfo: { flex: 1, gap: 2 },
+  pauseLevel: { fontFamily: Fonts.heavy, fontSize: 26, color: Palette.ink },
+  pauseName: { fontFamily: Fonts.bold, fontSize: 17, color: Palette.inkSoft },
+  pauseChips: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  pauseChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Palette.white,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  pauseChipText: { fontFamily: Fonts.heavy, fontSize: 16, color: Palette.ink },
+  tipCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFF1C2',
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: '#F5D77A',
+    padding: 10,
+    marginBottom: 6,
+  },
+  tipBulb: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Palette.gold,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tipText: { flex: 1, fontFamily: Fonts.bold, fontSize: 16, lineHeight: 21, color: Palette.ink },
   wide: { minWidth: 220, marginTop: 4 },
   adButton: { marginTop: 14 },
   message: { fontFamily: Fonts.bold, fontSize: 19, color: Palette.ink, textAlign: 'center', flexShrink: 1 },
-  levelName: { fontFamily: Fonts.heavy, fontSize: 20, color: Palette.ink, textAlign: 'center' },
-  tip: { fontFamily: Fonts.regular, fontSize: 16, color: Palette.inkSoft, textAlign: 'center', marginBottom: 6 },
   introRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   introText: { flex: 1, textAlign: 'left' },
 });

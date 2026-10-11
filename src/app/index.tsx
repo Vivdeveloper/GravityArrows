@@ -23,7 +23,7 @@ import { LEVEL_COUNT } from '@/game/levels';
 import { useGame } from '@/save/game-provider';
 
 /** Logo, mascot and floating islands, painted as one comic illustration. */
-const SCENE = require('@/assets/images/home-scene.jpg');
+const SCENE = require('@/assets/images/backgrounds/home-scene.jpg');
 const SCENE_RATIO = 1024 / 1092;
 const SKY_TOP = '#19A1FA';
 const SKY_BOTTOM = '#96E1FD';

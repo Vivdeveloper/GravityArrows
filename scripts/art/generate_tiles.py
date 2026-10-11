@@ -1,7 +1,8 @@
 """Paints the comic-style board art (3D blocks, sprites, water, islands) as PNGs.
 
 Run:  python3 scripts/art/generate_tiles.py      (needs Pillow: pip install pillow)
-Writes to assets/images/tiles/.
+Writes board blocks to assets/images/tiles/ and sprites (star, key, crate, bee, lily) to
+assets/images/elements/.
 """
 import math
 import os
@@ -9,7 +10,10 @@ import random
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-OUT = os.path.join(os.path.dirname(__file__), '..', '..', 'assets', 'images', 'tiles')
+IMAGES = os.path.join(os.path.dirname(__file__), '..', '..', 'assets', 'images')
+OUT = os.path.join(IMAGES, 'tiles')
+ELEMENTS = os.path.join(IMAGES, 'elements')
+BACKGROUNDS = os.path.join(IMAGES, 'backgrounds')
 SS = 3                      # supersampling factor
 W = 192                     # final tile width (top face is W x W)
 DEPTH = 64                  # visible cliff side below the top face
@@ -26,9 +30,15 @@ def canvas(h=W + DEPTH + SHADOW, w=W):
     return Image.new('RGBA', (s(w), s(h)), (0, 0, 0, 0))
 
 
-def finish(img, name):
+# Blocks with hand-made art in scripts/art/tiles/ are written by fit_tiles.py instead.
+HAND_MADE = os.path.join(os.path.dirname(__file__), 'tiles')
+
+
+def finish(img, name, folder=OUT):
+    if folder == OUT and os.path.exists(os.path.join(HAND_MADE, f'{name}.png')):
+        return
     img = img.resize((img.width // SS, img.height // SS), Image.LANCZOS)
-    img.save(os.path.join(OUT, f'{name}.png'), optimize=True)
+    img.save(os.path.join(folder, f'{name}.png'), optimize=True)
 
 
 def rrect(d, box, r, fill, outline=INK, width=LINE):
@@ -648,11 +658,12 @@ def scene_background():
                                (60, 1300, 210, 8), (850, 1350, 200, 9)]:
         falls = lake + 20 if top < lake else top + 260
         bg_island(img, cx, top, w, seed, falls_to=falls if seed % 2 == 0 else None)
-    img.convert('RGB').save(os.path.join(OUT, 'scene_bg.jpg'), quality=86, optimize=True, progressive=True)
+    img.convert('RGB').save(os.path.join(BACKGROUNDS, 'scene_bg.jpg'), quality=86, optimize=True, progressive=True)
 
 
 def main():
-    os.makedirs(OUT, exist_ok=True)
+    for folder in (OUT, ELEMENTS):
+        os.makedirs(folder, exist_ok=True)
     SAND, SAND2 = (243, 220, 168, 255), (236, 210, 154, 255)
     DIRT, STONE = (166, 106, 56, 255), (110, 118, 132, 255)
 
@@ -768,7 +779,7 @@ def main():
     finish(img, 'door')
 
     for name, fn in (('star', sprite_star), ('key', sprite_key), ('crate', sprite_crate), ('bee', sprite_bee)):
-        finish(fn(), name)
+        finish(fn(), name, ELEMENTS)
 
     for i in range(3):
         finish(grass_block(20 + i, flowers=i != 1), f'grass_{i}')
@@ -782,10 +793,11 @@ def main():
             tree(img, 96, 74, 64, 30 + i)
         finish(img, f'wall_{kind}')
     water_tile()
-    finish(sprite_lily(), 'lily')
-    finish(sprite_lily(flower=False), 'lily_pad')
-    # The game background (scene_bg) is hand-made art from assets/images/tiles/scene_bg.png, not generated here.
-    print('tiles written to', os.path.normpath(OUT))
+    finish(sprite_lily(), 'lily', ELEMENTS)
+    finish(sprite_lily(flower=False), 'lily_pad', ELEMENTS)
+    # The gameplay background (assets/images/backgrounds/scene_bg.jpg) is hand-made art from
+    # scripts/art/scene_bg.png, not generated here.
+    print('tiles written to', os.path.normpath(OUT), 'and', os.path.normpath(ELEMENTS))
 
 
 if __name__ == '__main__':

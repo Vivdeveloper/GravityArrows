@@ -12,8 +12,9 @@ const swipeDirection = (dx: number, dy: number): Direction =>
 const farEnough = (dx: number, dy: number) => Math.max(Math.abs(dx), Math.abs(dy)) >= MIN_SWIPE;
 
 /**
- * Turns a swipe into moves: one move as soon as the swipe is recognised, then (when repeat is
- * on) more moves while the finger stays down, until it lifts or the way is blocked.
+ * Turns a swipe (or a movement key) into moves: one move as soon as the swipe is recognised,
+ * then (when repeat is on) more moves while the finger or key stays down, until it lifts or the
+ * way is blocked.
  * `onSwipe` returns how long the move animates, or null when nothing moved.
  */
 export function createHoldRunner() {
@@ -60,6 +61,16 @@ export function createHoldRunner() {
     end(dx: number, dy: number) {
       // A very quick flick can end before any update arrives: still make the one move.
       if (!held && farEnough(dx, dy)) onSwipe(swipeDirection(dx, dy));
+    },
+    /** A movement key went down: same as a swipe in that direction, held until `release`. */
+    press(dir: Direction) {
+      if (held === dir) return;
+      stop();
+      held = dir;
+      go(dir);
+    },
+    release(dir: Direction) {
+      if (held === dir) stop();
     },
     stop,
   };

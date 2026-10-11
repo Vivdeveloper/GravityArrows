@@ -22,6 +22,7 @@ import { getLevel, LEVEL_COUNT } from '@/game/levels';
 import { getSkin } from '@/game/skins';
 import { nextHint, nextHintAsync } from '@/game/solver';
 import type { Direction, Level } from '@/game/types';
+import { useArrowKeys } from '@/input/arrow-keys';
 import { useGame } from '@/save/game-provider';
 import { askReminderPermission } from '@/notifications/reminders';
 import { trackHint, trackLevelComplete, trackLevelStart } from '@/telemetry/firebase';
@@ -54,7 +55,10 @@ const COACH_IDLE_MS: Record<Training, number> = { swipe: 0, keep: 3000, hold: 15
 /** Level 1's hand guides this many moves, then lets the child explore. */
 const SWIPE_LESSON_MOVES = 3;
 
-/** Swiping on the maze moves the hero; swipe and hold keeps running (walk levels). */
+/**
+ * Swiping on the maze moves the hero; swipe and hold keeps running (walk levels). Arrow keys and
+ * WASD on a hardware keyboard work the same way: press to move, hold to keep running.
+ */
 function SwipeArea({
   onSwipe,
   repeat,
@@ -72,6 +76,7 @@ function SwipeArea({
     runner.configure(onSwipe, repeat, onHoldRun);
   });
   useEffect(() => runner.stop, [runner]);
+  useArrowKeys((dir, down) => (down ? runner.press(dir) : runner.release(dir)));
 
   const swipe = Gesture.Pan()
     .runOnJS(true)
@@ -464,6 +469,9 @@ function Game({ level }: { level: Level }) {
       {overlay === 'pause' ? (
         <PauseOverlay
           level={level}
+          skin={skin}
+          starsGot={starsGot}
+          moves={state.moves}
           onResume={resume}
           onRestart={restart}
           onLevels={() => router.dismissTo('/levels')}

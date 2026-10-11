@@ -96,4 +96,25 @@ describe('swipe and hold to keep running', () => {
     expect(holdRuns).toBe(1);
     runner.stop();
   });
+
+  it('a movement key moves at once, keeps running while held and stops on release', () => {
+    const { runner, moves } = setup();
+    runner.press('left');
+    expect(moves).toEqual(['left']);
+    jest.advanceTimersByTime(HOLD_DELAY_MS);
+    expect(moves).toEqual(['left', 'left']);
+    runner.release('left');
+    jest.advanceTimersByTime(REPEAT_MS * 5);
+    expect(moves).toHaveLength(2);
+  });
+
+  it('switching keys changes direction, and releasing the old key does not stop the new one', () => {
+    const { runner, moves } = setup();
+    runner.press('up');
+    runner.press('right');
+    runner.release('up');
+    jest.advanceTimersByTime(HOLD_DELAY_MS);
+    expect(moves).toEqual(['up', 'right', 'right']);
+    runner.release('right');
+  });
 });

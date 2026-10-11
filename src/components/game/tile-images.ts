@@ -1,7 +1,8 @@
 import type { ImageSourcePropType } from 'react-native';
 
 /**
- * Comic block art painted by scripts/art/generate_tiles.py.
+ * Comic board art painted by scripts/art/generate_tiles.py: blocks in assets/images/tiles/,
+ * things on the board in assets/images/elements/, backgrounds in assets/images/backgrounds/.
  * Block images are 192×276: a 192×192 top face, then the cliff side and shadow below it.
  */
 export const BLOCK_RATIO = 276 / 192;
@@ -34,16 +35,16 @@ export const TILES = {
 } satisfies Record<string, ImageSourcePropType>;
 
 export const SPRITES = {
-  star: require('@/assets/images/tiles/star.png'),
-  key: require('@/assets/images/tiles/key.png'),
-  crate: require('@/assets/images/tiles/crate.png'),
-  bee: require('@/assets/images/tiles/bee.png'),
-  lily: require('@/assets/images/tiles/lily.png'),
-  lilyPad: require('@/assets/images/tiles/lily_pad.png'),
+  star: require('@/assets/images/elements/star.png'),
+  key: require('@/assets/images/elements/key.png'),
+  crate: require('@/assets/images/elements/crate.png'),
+  bee: require('@/assets/images/elements/bee.png'),
+  lily: require('@/assets/images/elements/lily.png'),
+  lilyPad: require('@/assets/images/elements/lily_pad.png'),
 } satisfies Record<string, ImageSourcePropType>;
 
 export const SCENERY = {
-  background: require('@/assets/images/tiles/scene_bg.jpg'),
+  background: require('@/assets/images/backgrounds/scene_bg.jpg'),
 } satisfies Record<string, ImageSourcePropType>;
 
 export const PAD_TILES: Record<string, ImageSourcePropType> = {

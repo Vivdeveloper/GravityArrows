@@ -188,6 +188,8 @@ const styles = StyleSheet.create({
     borderWidth: 3,
     borderColor: INK,
     borderBottomWidth: 7,
+    // Keep a transform at rest: removing one on release crashes React Native 0.86.
+    transform: [{ translateY: 0 }],
   },
   pressed: { transform: [{ translateY: 3 }], borderBottomWidth: 4 },
   number: { fontFamily: Fonts.heavy, color: Palette.white, textShadowColor: 'rgba(0,0,0,0.25)', textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 0 },

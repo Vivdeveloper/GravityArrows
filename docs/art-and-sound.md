@@ -5,9 +5,27 @@ All generators need Python 3 with Pillow (`pip install pillow`), except the soun
 | Output | Command | Source |
 |---|---|---|
 | App icons, splash, store graphics | `npm run icons` | `scripts/art/logo.png` |
-| Board tiles (`assets/images/tiles/`) | `python3 scripts/art/generate_tiles.py` | Drawn in code |
-| Extra skins (`assets/images/avatars/`) | `python3 scripts/art/make_skins.py` | Recolours the six base portraits |
+| Board blocks (`assets/images/tiles/`) and board elements (`assets/images/elements/`) | `python3 scripts/art/generate_tiles.py` | Drawn in code |
+| Backgrounds (`assets/images/backgrounds/`) | Hand-made | `scene_bg.jpg` (gameplay) from `scripts/art/scene_bg.png`; `home-scene.jpg` (home screen) |
+| Skin portraits (`assets/images/avatars/`) | `python3 scripts/art/make_skins.py` (or `... make_skins.py kofi zara` for some) | `scripts/art/portraits/` |
 | Sounds and music (`assets/sounds/`) | `npm run sounds` | Made in code |
+
+## Image folders
+
+| Folder | What goes there | Used in |
+|---|---|---|
+| `assets/images/tiles/` | Board blocks: grass, walls, water, ice, crack, arrow pads, spikes, spring, portal, button, gate, door | `TILES` in `src/components/game/tile-images.ts` |
+| `assets/images/elements/` | Things that sit on the board: star, key, crate, bee, lily, lily pad | `SPRITES` in the same file |
+| `assets/images/backgrounds/` | Full-screen backgrounds: gameplay (`scene_bg.jpg`) and home screen (`home-scene.jpg`) | `SCENERY` in the same file; `src/app/index.tsx` |
+| `assets/images/avatars/` | Skin portraits (generated, see Skins below) | `src/game/skins.ts` |
+
+Only images the code `require`s ship in the app. Keep large source art (PNG originals, backups, work in progress) in `scripts/art/`, not under `assets/`.
+
+## Skins
+
+- Every file in `assets/images/avatars/` is generated; edit the sources in `scripts/art/portraits/` and rerun the script. Outputs are 512×512 JPGs after a clean-up pass (smooths JPEG blocks and paper grain, sharpens the outlines). Running it twice gives the same result because it always starts from the sources.
+- Most skins are recolours of six base portraits (Leo, Mia, Max, Dino, Kitty, Robo, 384 px sources). Darker skin (Kofi, Zara, Malik, Jay) is repainted with a light-to-shadow colour gradient in `paint_skin`, so shading, mouths and outlines stay clean. Tones are in `SKIN_TONES` and match the hand-drawn Amara.
+- Hand-drawn portraits (now Amara) live as large PNGs in `scripts/art/portraits/`. List the name in `HAND_DRAWN`; the script crops them square and saves them like the others. New art should be at least 1024 px square: it looks far sharper than the recolours. Don't put big PNGs in `assets/images/avatars/`: everything there ships in the app.
 
 ## Splash screen
 

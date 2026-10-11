@@ -53,7 +53,7 @@ src/
   telemetry/        Firebase Analytics and Crashlytics (no-ops outside release Android builds)
   notifications/    Local play reminders (see docs/notifications.md)
   constants/        Theme
-assets/             Images, tiles, avatars and sounds
+assets/             Images (tiles, elements, backgrounds, avatars) and sounds
 scripts/            Level, art and sound generators
 plugins/            Expo config plugins (native debug symbols, no push auto-registration)
 store/              Play Store graphics and privacy policies
@@ -68,6 +68,7 @@ app.config.js     Build settings per EAS profile (APK size); the config itself i
 |---|---|
 | [docs/levels.md](docs/levels.md) | Hand-made and generated levels, regenerating them |
 | [docs/art-and-sound.md](docs/art-and-sound.md) | Scripts that build icons, tiles, skins and sounds |
+| [docs/controls.md](docs/controls.md) | Touch and keyboard controls, the arrow-keys native module |
 | [docs/play-store.md](docs/play-store.md) | Families Policy, building, Play Console setup, updates, crash reports |
 | [docs/play-store-checklist.md](docs/play-store-checklist.md) | Yes/No Google Play compliance checklist to run before every release (Claude Code skill: `play-store-check`) |
 | [docs/ads.md](docs/ads.md) | Kid-safe rewarded-ads design and go-live steps (ads are off) |

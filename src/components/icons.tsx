@@ -117,6 +117,18 @@ export function PlayIcon({ size = 32, color = '#fff' }: IconProps) {
   );
 }
 
+/** A 2x2 grid of level tiles, for the "Levels" button. */
+export function LevelsIcon({ size = 32, color = '#fff' }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 48 48">
+      <Rect x={7} y={7} width={15} height={15} rx={4} fill={color} />
+      <Rect x={26} y={7} width={15} height={15} rx={4} fill={color} />
+      <Rect x={7} y={26} width={15} height={15} rx={4} fill={color} />
+      <Rect x={26} y={26} width={15} height={15} rx={4} fill={color} />
+    </Svg>
+  );
+}
+
 export function PauseIcon({ size = 28, color = '#fff' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 48 48">

@@ -22,7 +22,9 @@ export function Avatar({ skin, size, tilt = 0 }: Props) {
 
   return (
     <View
-      style={{ width: size, height: size, transform: tilt ? [{ rotate: `${tilt}deg` }] : undefined }}
+      // Always a transform (0deg when flat): switching between a transform and none crashes
+      // React Native 0.86 ("Cannot read property 'forEach' of null" in processTransform).
+      style={{ width: size, height: size, transform: [{ rotate: `${tilt}deg` }] }}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants">
       <View style={[styles.shadow, { width: panel, height: panel, left: shadow, top: shadow, borderRadius: radius }]} />
