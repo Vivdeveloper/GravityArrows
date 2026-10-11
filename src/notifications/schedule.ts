@@ -46,7 +46,16 @@ const MESSAGES = [
   '🎈 Swipe, slide and find the portal on Level {level}!',
 ];
 
-export function reminderMessage(index: number, hero: string, level: number): { title: string; body: string } {
-  const body = MESSAGES[index % MESSAGES.length].replaceAll('{hero}', hero).replaceAll('{level}', String(level));
+/** For a player who has beaten every level: no level number (there is no next one yet). */
+const ALL_DONE_MESSAGES = [
+  '🏆 Can {hero} get 3 stars on every level?',
+  '🚀 {hero} is ready for another adventure!',
+  '🌟 Puzzle time! Help {hero} beat a best score.',
+];
+
+/** `level` is the next level to play, or null when every level is already beaten. */
+export function reminderMessage(index: number, hero: string, level: number | null): { title: string; body: string } {
+  const list = level === null ? ALL_DONE_MESSAGES : MESSAGES;
+  const body = list[index % list.length].replaceAll('{hero}', hero).replaceAll('{level}', String(level));
   return { title: 'Gravity Arrows', body };
 }

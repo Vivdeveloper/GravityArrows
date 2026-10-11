@@ -42,4 +42,12 @@ describe('reminderMessage', () => {
     expect(body).toContain('13');
     for (let i = 0; i < 6; i++) expect(reminderMessage(i, 'Leo', 5).body).not.toMatch(/\{|lose|miss|hurry|last chance/i);
   });
+
+  it('never names a level that does not exist once every level is beaten', () => {
+    for (let i = 0; i < 6; i++) {
+      const { body } = reminderMessage(i, 'Leo', null);
+      expect(body).toContain('Leo');
+      expect(body).not.toMatch(/Level \d|null|\{|lose|miss|hurry|last chance/i);
+    }
+  });
 });

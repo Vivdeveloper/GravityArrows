@@ -21,7 +21,9 @@ Gravity Arrows targets children (Google Play Families Policy, COPPA), so:
 
 - `google_analytics_adid_collection_enabled: false`: never collect the advertising ID. The `AD_ID` permission is also blocked in `app.json`.
 - `google_analytics_ssaid_collection_enabled: false`: no Android device ID.
-- `google_analytics_default_allow_ad_personalization_signals`, `…_ad_storage`, `…_ad_user_data`: all `false`.
+- `analytics_default_allow_ad_personalization_signals`, `analytics_default_allow_ad_storage`, `analytics_default_allow_ad_user_data`: all `false` (ad consent denied by default).
+
+Use exactly these key names: React Native Firebase reads them in `node_modules/@react-native-firebase/analytics/android/build.gradle`, and a misspelt key is silently ignored, leaving the setting at its default (on). Note the ad-consent keys have no `google_` prefix, while the ID and screen-reporting keys do. After changing the file, check the merged `AndroidManifest.xml` of a release build.
 - `google_analytics_automatic_screen_reporting_enabled: false`: only the events below are sent.
 - `crashlytics_auto_collection_enabled: true`: crashes are reported automatically.
 
@@ -33,7 +35,12 @@ In the Firebase console, also:
 
 ## What is sent
 
-`src/telemetry/firebase.ts` does nothing in Expo Go, on web, in development or in tests. In release Android builds it sends:
+Only the Play Store (production) build sends anything. `src/telemetry/firebase.ts`:
+
+- does nothing in Expo Go, on web or in tests;
+- in development builds and **preview (test) APKs** switches collection off natively (`setAnalyticsCollectionEnabled(false)`, `setCrashlyticsCollectionEnabled(false)`), so testers don't count as real players. Preview builds are recognised by `extra.appVariant`, set in `app.config.js` from `APP_VARIANT` in `eas.json`. A brand-new install may still send the automatic `first_open` before the app's code runs.
+
+In production builds Analytics also sends its automatic events (`first_open`, `session_start`, `user_engagement`), and the game sends:
 
 | Event | When | Parameters |
 |---|---|---|

@@ -8,9 +8,9 @@ To have Claude Code run it, ask for the `play-store-check` skill ("run the Play 
 
 | # | Rule | How to check |
 |---|---|---|
-| 1.1 | No Android advertising ID (AAID) collected or sent; `AD_ID` permission not requested | `app.json` → `android.blockedPermissions` has `com.google.android.gms.permission.AD_ID`; `firebase.json` has `google_analytics_adid_collection_enabled: false` |
+| 1.1 | No Android advertising ID (AAID) collected or sent; `AD_ID` permission not requested | `app.json` → `android.blockedPermissions` has `com.google.android.gms.permission.AD_ID`, `ACCESS_ADSERVICES_AD_ID` and `ACCESS_ADSERVICES_ATTRIBUTION`; `firebase.json` has `google_analytics_adid_collection_enabled: false` |
 | 1.2 | Ads only from Families self-certified SDKs, or no ads | `src/ads/config.ts` → `ADS_ENABLED`; no ad SDK in `package.json` while ads are off (see [ads.md](ads.md)) |
-| 1.3 | No interest-based ads, remarketing or ad personalisation | `firebase.json` ad personalisation / ad storage / ad user data all `false`; Google signals off in Firebase console |
+| 1.3 | No interest-based ads, remarketing or ad personalisation | `firebase.json` has `analytics_default_allow_ad_personalization_signals`, `analytics_default_allow_ad_storage` and `analytics_default_allow_ad_user_data` all `false` (exact names, see [firebase.md](firebase.md)); Google signals off in Firebase console |
 | 1.4 | No location permission or precise location | `npx expo config --type introspect` → permissions |
 | 1.5 | Every SDK is suitable for child-directed apps and set up for children | Firebase Analytics + Crashlytics with child-safe `firebase.json`; Play In-App Updates; `expo-notifications` with push auto-init off (`plugins/with-no-push-auto-init.js`) |
 
@@ -23,6 +23,7 @@ To have Claude Code run it, ask for the `play-store-check` skill ("run the Play 
 | 2.3 | Policy covers children's privacy and gives a contact and a way to ask for deletion | "Children's privacy", "Your choices", "Contact" sections |
 | 2.4 | In-app privacy text (Settings → For grown-ups) matches the policy | `src/app/settings.tsx` |
 | 2.5 | Play Console **Data safety** answers match the code | [play-store.md](play-store.md) → Data safety |
+| 2.6 | Save data really stays on the device | `app.json` → `android.allowBackup: false` |
 
 ## 3. Permissions
 

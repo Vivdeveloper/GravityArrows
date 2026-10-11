@@ -14,8 +14,7 @@ npm start            # dev server, then press "a" for Android
 The app uses native modules that Expo Go doesn't include (for example `expo-in-app-updates`), so use a development build:
 
 ```bash
-npx expo run:android                                        # local
-npx eas-cli@latest build -p android --profile development   # cloud
+npx expo run:android      # builds and installs a debug build on a connected phone or emulator
 ```
 
 `android/` and `ios/` are generated. Don't edit them by hand; change `app.json` or a config plugin in `plugins/` instead.

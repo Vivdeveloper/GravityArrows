@@ -18,6 +18,8 @@ type Props = {
   style?: StyleProp<ViewStyle>;
   faceStyle?: StyleProp<ViewStyle>;
   depth?: number;
+  /** Greyed-out look is up to the caller (`style`); this only blocks taps and tells TalkBack. */
+  disabled?: boolean;
 };
 
 /** Comic-book dot shading laid over a button face or panel. */
@@ -39,7 +41,7 @@ export function Halftone({ radius, opacity = 0.22 }: { radius: number; opacity?:
 }
 
 /** A chunky button with a thick ink outline, gloss and halftone dots, like a comic panel. */
-export function ComicButton({ onPress, face, edge, children, radius, accessibilityLabel, style, faceStyle, depth = 8 }: Props) {
+export function ComicButton({ onPress, face, edge, children, radius, accessibilityLabel, style, faceStyle, depth = 8, disabled }: Props) {
   const { save, reduceMotion } = useGame();
   const pressed = useSharedValue(0);
   const lastPress = useRef(0);
@@ -49,6 +51,8 @@ export function ComicButton({ onPress, face, edge, children, radius, accessibili
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled}
       hitSlop={4}
       onPressIn={() => pressed.set(reduceMotion ? 1 : withSpring(1, { duration: 120 }))}
       onPressOut={() => pressed.set(reduceMotion ? 0 : withSpring(0, { duration: 200 }))}

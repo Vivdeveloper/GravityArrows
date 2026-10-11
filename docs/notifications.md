@@ -11,7 +11,7 @@ Gravity Arrows sends friendly "come back and play" notifications. They are **loc
 | Stop after | `STOP_AFTER_DAYS` = 3 days without play |
 
 - Opening the game cancels every pending reminder; leaving it schedules a fresh set from that moment (`ReminderController` in `src/app/_layout.tsx`).
-- Messages rotate through friendly lines with the hero's name and next level ("⭐ Mia found a new puzzle! Level 13 is waiting."). No guilt, pressure or countdowns, which Google Play's Families policy forbids.
+- Messages rotate through friendly lines with the hero's name and next level ("⭐ Mia found a new puzzle! Level 13 is waiting."). Once every level is beaten there is no next level, so a separate set of lines without a level number is used. No guilt, pressure or countdowns, which Google Play's Families policy forbids.
 - Android 13+ needs the notification permission. The game asks **once, after the first finished level** (never at launch). On Android 12 and older notifications are allowed by default.
 - Parents can turn them off in **Settings → Play reminders** or in Android's app notification settings (channel "Play reminders").
 - Reminders use inexact timing (they may arrive a few minutes late), so the app doesn't need the sensitive exact-alarm permission.

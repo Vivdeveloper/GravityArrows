@@ -1,29 +1,25 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image as ExpoImage } from 'expo-image';
 import { AccessibilityInfo, BackHandler, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { FadeOut } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { playMoveFeedback } from '@/audio/feedback';
-import { panelSlam } from '@/components/animations';
 import { BubbleText } from '@/components/bubble-text';
 import { ComicButton, INK } from '@/components/comic-button';
 import { Board, pathDuration, PORTAL_ENTER_MS, type LastMove } from '@/components/game/board';
-import { createHoldRunner, MIN_SWIPE } from '@/components/game/hold-runner';
-import { BLOCK_RATIO, SCENERY, TILES, WALL_TILES } from '@/components/game/tile-images';
+import { LevelSign, Notice, type NoticeInfo, StatsPanel, SwipeArea } from '@/components/game/hud';
+import { BLOCK_RATIO, SCENERY } from '@/components/game/tile-images';
 import { IntroOverlay, LevelCompleteOverlay, PauseOverlay, StuckOverlay } from '@/components/game/overlays';
-import { ArrowIcon, FootprintsIcon, KeyIcon, LightbulbIcon, PauseIcon, RestartIcon, StarIcon, StopwatchIcon } from '@/components/icons';
+import { ArrowIcon, BackIcon, KeyIcon, LightbulbIcon, PauseIcon } from '@/components/icons';
 import { InkIcon } from '@/components/ink-icon';
 import { Fonts, MaxContentWidth, Palette } from '@/constants/theme';
-import { BLOCKED_TEXT, blockedReason, type BlockedReason } from '@/game/blocked';
+import { BLOCKED_TEXT, blockedReason } from '@/game/blocked';
 import { countBits, createInitialState, move, rateMoves } from '@/game/engine';
 import { getLevel, LEVEL_COUNT } from '@/game/levels';
 import { getSkin } from '@/game/skins';
 import { canStillWin, nextHint, nextHintAsync } from '@/game/solver';
 import type { Direction, GameState, Level } from '@/game/types';
-import { useArrowKeys } from '@/input/arrow-keys';
 import { useGame } from '@/save/game-provider';
 import { askReminderPermission } from '@/notifications/reminders';
 import { trackHint, trackLevelComplete, trackLevelStart } from '@/telemetry/firebase';
@@ -39,8 +35,11 @@ export default function PlayScreen() {
 }
 
 type Overlay = 'none' | 'intro' | 'pause' | 'complete' | 'stuck';
-/** A hint direction, 'thinking' while a long search runs, or 'stuck' when the level needs a restart. */
-type Hint = Direction | 'thinking' | 'stuck' | null;
+/**
+ * A hint direction, 'thinking' while a long search runs, 'stuck' when no way to win is left, or
+ * 'unsure' when the level is too big to work out from here (it may well still be winnable).
+ */
+type Hint = Direction | 'thinking' | 'stuck' | 'unsure' | null;
 type Result = { stars: number; coinsEarned: number; replayBonus: boolean; timeMs: number };
 
 /** The first levels teach the controls with a coach hand on the board (until finished once). */
@@ -55,159 +54,6 @@ const COACH_TEXT: Record<Training, string> = {
 const COACH_IDLE_MS: Record<Training, number> = { swipe: 0, keep: 3000, hold: 1500 };
 /** Level 1's hand guides this many moves, then lets the child explore. */
 const SWIPE_LESSON_MOVES = 3;
-
-/**
- * Swiping on the maze moves the hero; swipe and hold keeps running (walk levels). Arrow keys and
- * WASD on a hardware keyboard work the same way: press to move, hold to keep running.
- */
-function SwipeArea({
-  onSwipe,
-  repeat,
-  onHoldRun,
-  children,
-}: {
-  onSwipe: (dir: Direction, held?: boolean) => number | null;
-  repeat: boolean;
-  /** Called for each step made by keeping the finger down. */
-  onHoldRun: () => void;
-  children: ReactNode;
-}) {
-  const [runner] = useState(createHoldRunner);
-  useEffect(() => {
-    runner.configure(onSwipe, repeat, onHoldRun);
-  });
-  useEffect(() => runner.stop, [runner]);
-  useArrowKeys((dir, down) => (down ? runner.press(dir) : runner.release(dir)));
-
-  const swipe = Gesture.Pan()
-    .runOnJS(true)
-    .minDistance(MIN_SWIPE)
-    .onUpdate((e) => runner.update(e.translationX, e.translationY))
-    .onEnd((e) => runner.end(e.translationX, e.translationY))
-    .onFinalize(() => runner.stop());
-  return <GestureDetector gesture={swipe}>{children}</GestureDetector>;
-}
-
-function formatClock(ms: number): string {
-  const sec = Math.floor(ms / 1000);
-  return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
-}
-
-/** Wooden sign: "Level 12" with the stars found so far. */
-function LevelSign({ id, starsGot, starsTotal }: { id: number; starsGot: number; starsTotal: number }) {
-  return (
-    <View accessible accessibilityLabel={`Level ${id}, ${starsGot} of ${starsTotal} stars`}>
-      <View style={styles.sign}>
-        <View style={[styles.grain, { top: 14 }]} />
-        <View style={[styles.grain, { top: 34, left: 30 }]} />
-        <View style={[styles.nail, { left: 6 }]} />
-        <View style={[styles.nail, { right: 6 }]} />
-        <View style={styles.signTitle}>
-          <BubbleText size={22} outline={INK} stroke={2.5}>
-            Level
-          </BubbleText>
-          <BubbleText size={24} color="#FFD21F" outline={INK} stroke={2.5}>
-            {String(id)}
-          </BubbleText>
-        </View>
-        <View style={styles.starPill}>
-          <StarIcon size={18} />
-          <Text style={styles.starPillText}>
-            {starsGot}/{starsTotal}
-          </Text>
-        </View>
-      </View>
-    </View>
-  );
-}
-
-/** Pops up when the hero reaches the portal before finding every star. Never blocks swiping. */
-type NoticeInfo =
-  | { seq: number; kind: 'stars'; left: number }
-  | { seq: number; kind: 'portal-open' }
-  | { seq: number; kind: 'blocked'; reason: BlockedReason; dir: Direction };
-
-/** Popup in the middle of the board: stars still missing at the portal, or why a move didn't work. */
-function Notice({ notice, reduceMotion }: { notice: NoticeInfo; reduceMotion: boolean }) {
-  let icon: ReactNode;
-  let title: string;
-  let tip: string;
-  if (notice.kind === 'stars') {
-    icon = <StarIcon size={30} />;
-    title = 'Collect all the stars first!';
-    tip = `${notice.left} ${notice.left === 1 ? 'star' : 'stars'} left, then the portal opens`;
-  } else if (notice.kind === 'portal-open') {
-    icon = (
-      <View style={styles.noticeTile}>
-        <ExpoImage source={TILES.goalOn} style={styles.noticeTileImage} contentFit="cover" />
-      </View>
-    );
-    title = 'All stars found!';
-    tip = 'Now go to the portal. Follow the gold arrow!';
-  } else {
-    const r = notice.reason;
-    // Show the very thing in the way (rock, bush, tree), so the words and the board match.
-    icon =
-      r === 'rock' || r === 'bush' || r === 'tree' ? (
-        <View style={styles.noticeTile}>
-          <ExpoImage source={WALL_TILES[r]} style={styles.noticeTileImage} contentFit="cover" />
-        </View>
-      ) : (
-        <View style={styles.noticeArrow}>
-          <ArrowIcon direction={notice.dir} size={26} />
-        </View>
-      );
-    ({ title, tip } = BLOCKED_TEXT[r]);
-  }
-  return (
-    <Animated.View
-      pointerEvents="none"
-      // Tips during play sit at the top so they never hide the hero; the stars reminder stays centred.
-      style={[styles.notice, notice.kind !== 'stars' && styles.noticeTop]}
-      entering={reduceMotion ? undefined : panelSlam}
-      exiting={reduceMotion ? undefined : FadeOut.duration(200)}>
-      {icon}
-      <View style={styles.noticeText}>
-        <Text style={styles.noticeTitle}>{title}</Text>
-        <Text style={styles.noticeSub}>{tip}</Text>
-      </View>
-    </Animated.View>
-  );
-}
-
-type StatsProps = { moves: number; running: boolean; clock: () => number };
-
-/**
- * Navy panel with footprints + moves and a stopwatch + time, like a comic game HUD.
- * The clock ticks here, so the once-a-second update never re-renders the board.
- */
-function StatsPanel({ moves, running, clock }: StatsProps) {
-  const [timeMs, setTimeMs] = useState(0);
-  useEffect(() => {
-    if (!running) return;
-    const tick = setInterval(() => setTimeMs(clock()), 500);
-    return () => clearInterval(tick);
-  }, [running, clock]);
-  return (
-    <View style={styles.stats}>
-      <View style={styles.stat} accessible accessibilityLabel={`${moves} moves`}>
-        <FootprintsIcon size={26} />
-        <View style={styles.statText}>
-          <Text style={styles.statLabel}>Moves</Text>
-          <Text style={styles.statValue}>{moves}</Text>
-        </View>
-      </View>
-      <View style={styles.statDivider} />
-      <View style={styles.stat} accessible accessibilityLabel={`Time ${formatClock(timeMs)}`}>
-        <StopwatchIcon size={26} />
-        <View style={styles.statText}>
-          <Text style={styles.statLabel}>Time</Text>
-          <Text style={styles.statValue}>{formatClock(timeMs)}</Text>
-        </View>
-      </View>
-    </View>
-  );
-}
 
 function Game({ level }: { level: Level }) {
   const { save, reduceMotion, completeLevel, markIntroSeen, markRemindersAsked } = useGame();
@@ -244,9 +90,19 @@ function Game({ level }: { level: Level }) {
   const history = useRef<GameState[]>([]);
   /** Bumped on every move, undo and restart, so an older dead-end check is ignored. */
   const deadEndToken = useRef(0);
+  /** A dead end was found while another popup (like Pause) was open: show "stuck" when it closes. */
+  const deadEndPending = useRef(false);
+  /** The overlay as of the last render, for checks that finish later. */
+  const overlayNow = useRef(overlay);
   const endTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const coachTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const deadEndTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    overlayNow.current = overlay;
+  }, [overlay]);
 
   useEffect(() => {
     const now = Date.now();
@@ -254,9 +110,12 @@ function Game({ level }: { level: Level }) {
     trackLevelStart(level.id);
     if (overlay === 'intro') pausedAt.current = now;
     return () => {
-      if (endTimer.current) clearTimeout(endTimer.current);
-      if (noticeTimer.current) clearTimeout(noticeTimer.current);
-      if (coachTimer.current) clearTimeout(coachTimer.current);
+      for (const timer of [endTimer, noticeTimer, coachTimer, fastTimer, deadEndTimer]) {
+        if (timer.current) clearTimeout(timer.current);
+      }
+      // Stop background searches: leaving the level must not finish them (or touch the next level).
+      hintToken.current += 1;
+      deadEndToken.current += 1;
     };
     // Mount only: the opening overlay decides whether the clock starts paused.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -267,7 +126,17 @@ function Game({ level }: { level: Level }) {
     setOverlay(kind);
   };
 
+  const announceStuck = () =>
+    AccessibilityInfo.announceForAccessibility("Oops, stuck! The portal can't be reached from here. Undo or restart.");
+
   const resume = () => {
+    if (deadEndPending.current) {
+      // A dead end was found while this popup was open: show it now (the clock stays paused).
+      deadEndPending.current = false;
+      setOverlay('stuck');
+      announceStuck();
+      return;
+    }
     if (pausedAt.current !== null) pausedTotal.current += Date.now() - pausedAt.current;
     pausedAt.current = null;
     setOverlay('none');
@@ -276,11 +145,13 @@ function Game({ level }: { level: Level }) {
   const clock = useCallback(() => Date.now() - startedAt.current - pausedTotal.current, []);
 
   const restart = () => {
-    if (endTimer.current) clearTimeout(endTimer.current);
-    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    for (const timer of [endTimer, noticeTimer, coachTimer, fastTimer, deadEndTimer]) {
+      if (timer.current) clearTimeout(timer.current);
+    }
     setNotice(null);
-    if (coachTimer.current) clearTimeout(coachTimer.current);
     setCoachShown(true);
+    setRanFast(false);
+    deadEndPending.current = false;
     setRun((n) => n + 1);
     setState(createInitialState(level));
     setLastMove(null);
@@ -297,18 +168,45 @@ function Game({ level }: { level: Level }) {
     setOverlay('none');
   };
 
-  /** Goes back one move (from the "stuck" popup). With nothing to undo it starts the level again. */
-  const undo = () => {
-    const previous = history.current.pop();
-    if (!previous) return restart();
+  /** Puts the board back to an earlier position; the hero and crates jump there. */
+  const goBack = (to: GameState) => {
     deadEndToken.current += 1;
+    deadEndPending.current = false;
+    if (deadEndTimer.current) clearTimeout(deadEndTimer.current);
     hintToken.current += 1;
     setHint(null);
     setNotice(null);
     seq.current += 1;
     // An empty path makes the hero (and crates) jump straight back instead of walking.
     setLastMove({ seq: seq.current, dir: 'down', path: [], from: state.player, facingLeft: lastMove?.facingLeft ?? false });
-    setState(previous);
+    setState(to);
+  };
+
+  /** The Undo button: one move back. */
+  const undo = () => {
+    if (overlay !== 'none' || state.status !== 'playing') return;
+    const previous = history.current.pop();
+    if (!previous) return;
+    goBack(previous);
+    checkDeadEnd(previous, 0);
+  };
+
+  /**
+   * Undo from the "stuck" popup: goes back as many moves as needed to reach a position the
+   * level can still be won from. (After a fast run, the move that jammed things may be a few
+   * steps back, so one step could still be stuck.)
+   */
+  const undoToSafety = async () => {
+    const token = ++deadEndToken.current;
+    let target = history.current.pop();
+    while (target) {
+      const ok = await canStillWin(level, target, () => deadEndToken.current !== token);
+      if (ok === undefined) return; // the player did something else meanwhile
+      if (ok) break;
+      target = history.current.pop();
+    }
+    if (!target) return restart();
+    goBack(target);
     resume();
   };
 
@@ -329,7 +227,7 @@ function Game({ level }: { level: Level }) {
         return true;
       }
       if (overlay === 'stuck') {
-        undo();
+        undoToSafety();
         return true;
       }
       return false;
@@ -343,23 +241,29 @@ function Game({ level }: { level: Level }) {
    */
   const checkDeadEnd = (after: GameState, delay: number) => {
     const token = ++deadEndToken.current;
-    setTimeout(async () => {
+    deadEndPending.current = false;
+    if (deadEndTimer.current) clearTimeout(deadEndTimer.current);
+    deadEndTimer.current = setTimeout(async () => {
       if (deadEndToken.current !== token) return;
       const ok = await canStillWin(level, after, () => deadEndToken.current !== token);
       if (ok !== false || deadEndToken.current !== token) return;
-      if (pausedAt.current === null) pausedAt.current = Date.now();
-      setOverlay((o) => (o === 'none' ? 'stuck' : o));
-      AccessibilityInfo.announceForAccessibility("Oops, stuck! The portal can't be reached from here. Undo or restart.");
+      if (overlayNow.current !== 'none') {
+        // Pause menu or a tip is open: keep the news until it closes (see resume).
+        deadEndPending.current = true;
+        return;
+      }
+      pause('stuck');
+      announceStuck();
     }, delay);
   };
 
-  /** Plays a swipe. Returns how long its animation runs, or null if nothing moved (or the level ended). */
   const showNotice = (info: NoticeInfo, ms: number) => {
     setNotice(info);
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
     noticeTimer.current = setTimeout(() => setNotice(null), ms);
   };
 
+  /** Plays a swipe. Returns how long its animation runs, or null if nothing moved (or the level ended). */
   const onMove = (dir: Direction, held = false): number | null => {
     if (overlay !== 'none' || state.status !== 'playing') return null;
     const res = move(level, state, dir);
@@ -441,7 +345,8 @@ function Game({ level }: { level: Level }) {
     setCoachDone(true);
     setRanFast(true);
     if (coachTimer.current) clearTimeout(coachTimer.current);
-    coachTimer.current = setTimeout(() => setRanFast(false), 2500);
+    if (fastTimer.current) clearTimeout(fastTimer.current);
+    fastTimer.current = setTimeout(() => setRanFast(false), 2500);
   };
 
   const askHint = async () => {
@@ -454,11 +359,13 @@ function Game({ level }: { level: Level }) {
     const found = await nextHintAsync(level, state, () => hintToken.current !== token);
     clearTimeout(slow);
     if (found === undefined || hintToken.current !== token) return;
-    const next = found ?? 'stuck';
+    const next = found === null ? 'stuck' : found === 'unknown' ? 'unsure' : found;
     setHint(next);
     hintsUsed.current += 1;
     trackHint(level.id, next === 'stuck');
-    AccessibilityInfo.announceForAccessibility(next === 'stuck' ? "Let's start again. Tap restart." : `Hint: swipe ${next}`);
+    AccessibilityInfo.announceForAccessibility(
+      next === 'stuck' ? "Let's start again. Open the menu and tap restart." : next === 'unsure' ? 'Try another way, or undo.' : `Hint: swipe ${next}`,
+    );
   };
 
   const onLayout = (e: LayoutChangeEvent) => {
@@ -466,10 +373,10 @@ function Game({ level }: { level: Level }) {
     setArea({ width: w, height: h });
   };
 
-  // Blocks show a cliff side below the last row, so leave room for it.
   /** The line under the board: hint state first, then the training lesson, then the default. */
   const helpText = (() => {
-    if (hint === 'stuck') return "Let's start again! Tap ↻";
+    if (hint === 'stuck') return "Let's start again! Tap ⏸ then Restart";
+    if (hint === 'unsure') return 'Try another way, or undo!';
     if (hint === 'thinking') return 'Let me think…';
     if (hint) return 'Swipe this way!';
     if (ranFast) return 'Super fast! 🚀';
@@ -483,13 +390,16 @@ function Game({ level }: { level: Level }) {
   const coaching = !!training && !coachDone && coachShown && overlay === 'none' && state.status === 'playing' && !hint;
   const coachDir = coaching ? nextHint(level, state) : null;
 
+  // Blocks show a cliff side below the last row, so leave room for it.
   const tile = Math.floor(Math.min(area.width / level.cols, area.height / (level.rows + BLOCK_RATIO - 1), 76));
   const starsGot = countBits(state.starsCollected);
+  const canUndo = state.moves > 0 && state.status === 'playing' && overlay === 'none';
 
   return (
     <View style={styles.root}>
       <ExpoImage source={SCENERY.background} style={styles.background} contentFit="cover" contentPosition="center" transition={0} />
-      <SafeAreaView style={styles.safe}>
+      {/* While a popup is open, TalkBack must not reach the buttons and board behind it. */}
+      <SafeAreaView style={styles.safe} importantForAccessibility={overlay === 'none' ? 'auto' : 'no-hide-descendants'}>
         <View style={styles.topBar}>
           <ComicButton face="#2F8CEB" edge="#1A5DB0" radius={28} depth={5} accessibilityLabel="Pause" onPress={() => pause('pause')} faceStyle={styles.round}>
             <InkIcon render={(c) => <PauseIcon size={26} color={c} />} />
@@ -497,8 +407,18 @@ function Game({ level }: { level: Level }) {
           <View style={styles.signSlot}>
             <LevelSign id={level.id} starsGot={starsGot} starsTotal={level.stars.length} />
           </View>
-          <ComicButton face="#FF9F1C" edge="#D46A0C" radius={28} depth={5} accessibilityLabel="Restart level" onPress={restart} faceStyle={styles.round}>
-            <InkIcon render={(c) => <RestartIcon size={28} color={c} />} />
+          {/* Undo is safer than a one-tap Restart for small fingers; Restart is in the pause menu. */}
+          <ComicButton
+            face="#8E5CF0"
+            edge="#6438C2"
+            radius={28}
+            depth={5}
+            accessibilityLabel="Undo last move"
+            disabled={!canUndo}
+            onPress={undo}
+            style={canUndo ? undefined : styles.dim}
+            faceStyle={styles.round}>
+            <InkIcon render={(c) => <BackIcon size={28} color={c} />} />
           </ComicButton>
         </View>
 
@@ -538,7 +458,7 @@ function Game({ level }: { level: Level }) {
                 lastMove={lastMove}
                 reduceMotion={reduceMotion}
                 onMove={onMove}
-                hint={hint === 'stuck' || hint === 'thinking' ? null : hint}
+                hint={hint === 'stuck' || hint === 'thinking' || hint === 'unsure' ? null : hint}
                 coach={coachDir ? { dir: coachDir, hold: training === 'hold' } : null}
               />
             ) : null}
@@ -548,7 +468,7 @@ function Game({ level }: { level: Level }) {
 
         <View style={styles.hint}>
           <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={styles.hintText}>
-            <BubbleText size={20} stroke={3} outline={INK} color={hint === 'stuck' ? '#FFD21F' : '#FFFFFF'}>
+            <BubbleText size={20} stroke={3} outline={INK} color={hint === 'stuck' || hint === 'unsure' ? '#FFD21F' : '#FFFFFF'}>
               {helpText}
             </BubbleText>
           </View>
@@ -580,7 +500,7 @@ function Game({ level }: { level: Level }) {
           onHome={() => router.dismissTo('/')}
         />
       ) : null}
-      {overlay === 'stuck' ? <StuckOverlay skin={skin} onUndo={undo} onRestart={restart} /> : null}
+      {overlay === 'stuck' ? <StuckOverlay skin={skin} onUndo={undoToSafety} onRestart={restart} /> : null}
       {overlay === 'complete' && result ? (
         <LevelCompleteOverlay
           level={level}
@@ -615,61 +535,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   round: { width: 56, height: 56 },
-  // Pause and restart share one shape and size; the sign sits centred between them.
+  dim: { opacity: 0.45 },
+  // Pause and undo share one shape and size; the sign sits centred between them.
   signSlot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  sign: {
-    backgroundColor: '#B8763A',
-    borderWidth: 4,
-    borderColor: INK,
-    borderRadius: 14,
-    paddingHorizontal: 18,
-    paddingTop: 2,
-    paddingBottom: 6,
-    alignItems: 'center',
-    overflow: 'hidden',
-    shadowColor: INK,
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 5,
-  },
-  grain: { position: 'absolute', left: 10, right: 10, height: 2.5, borderRadius: 2, backgroundColor: '#9A5E2B' },
-  nail: { position: 'absolute', top: 6, width: 7, height: 7, borderRadius: 4, backgroundColor: '#5B6273', borderWidth: 1.5, borderColor: INK },
-  signTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  starPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#22355E',
-    borderRadius: 12,
-    borderWidth: 2.5,
-    borderColor: INK,
-    paddingHorizontal: 10,
-    paddingVertical: 1,
-    marginTop: -2,
-  },
-  starPillText: { fontFamily: Fonts.heavy, color: '#FFFFFF', fontSize: 16 },
-  stats: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1F3358',
-    borderWidth: 4,
-    borderColor: INK,
-    borderRadius: 18,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    gap: 10,
-    shadowColor: INK,
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 5,
-  },
-  stat: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  statText: { alignItems: 'flex-start' },
-  statLabel: { fontFamily: Fonts.bold, color: '#C9D6F0', fontSize: 12, marginBottom: -4 },
-  statValue: { fontFamily: Fonts.heavy, color: '#FFFFFF', fontSize: 22 },
-  statDivider: { width: 2.5, alignSelf: 'stretch', backgroundColor: '#3B5486', borderRadius: 2 },
   chips: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 10 },
   extraChips: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: 8 },
   chip: {
@@ -688,37 +556,6 @@ const styles = StyleSheet.create({
   gravityLabel: { color: Palette.white },
   chipLabel: { fontFamily: Fonts.bold, fontSize: 14, color: Palette.inkSoft },
   chipText: { fontFamily: Fonts.heavy, fontSize: 18, color: Palette.ink },
-  // Absolute without offsets: the board area's centring puts it in the middle of the maze.
-  notice: {
-    position: 'absolute',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 3,
-    borderColor: INK,
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    maxWidth: '92%',
-    zIndex: 20,
-    elevation: 6,
-  },
-  noticeTop: { top: 0 },
-  noticeText: { flexShrink: 1 },
-  noticeTile: { width: 36, height: 36, borderRadius: 9, overflow: 'hidden', borderWidth: 2, borderColor: INK },
-  // The tile art is a block (top face + cliff); show just the top face.
-  noticeTileImage: { width: 32, height: 32 * BLOCK_RATIO },
-  noticeArrow: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: Palette.red,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  noticeTitle: { fontFamily: Fonts.heavy, fontSize: 17, color: Palette.ink },
-  noticeSub: { fontFamily: Fonts.bold, fontSize: 13, color: Palette.inkSoft },
   boardArea: {
     flex: 1,
     width: '100%',

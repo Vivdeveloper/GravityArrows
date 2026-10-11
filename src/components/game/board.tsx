@@ -312,7 +312,20 @@ function PortalPointer({ goal, tile, bob, reduceMotion }: { goal: Position; tile
   );
 }
 
-function AnimatedCrate({ crate, tile, mode, reduceMotion }: { crate: Crate; tile: number; mode: 'walk' | 'gravity'; reduceMotion: boolean }) {
+function AnimatedCrate({
+  crate,
+  tile,
+  mode,
+  reduceMotion,
+  snap,
+}: {
+  crate: Crate;
+  tile: number;
+  mode: 'walk' | 'gravity';
+  reduceMotion: boolean;
+  /** Restart or undo: jump into place, like the hero, instead of sliding back. */
+  snap: boolean;
+}) {
   const x = useSharedValue(crate.col * tile);
   const y = useSharedValue(crate.row * tile);
   const wobble = useSharedValue(0);
@@ -320,7 +333,9 @@ function AnimatedCrate({ crate, tile, mode, reduceMotion }: { crate: Crate; tile
   useEffect(() => {
     const tx = crate.col * tile;
     const ty = crate.row * tile;
-    if (reduceMotion) {
+    if (reduceMotion || snap) {
+      cancelAnimation(wobble);
+      wobble.set(0);
       x.set(tx);
       y.set(ty);
       return;
@@ -338,7 +353,7 @@ function AnimatedCrate({ crate, tile, mode, reduceMotion }: { crate: Crate; tile
         withTiming(0, { duration: 120 }),
       ),
     );
-  }, [crate.col, crate.row, tile, mode, reduceMotion, x, y, wobble]);
+  }, [crate.col, crate.row, tile, mode, reduceMotion, snap, x, y, wobble]);
 
   const style = useAnimatedStyle(() => ({
     transform: [{ translateX: x.value }, { translateY: y.value }, { rotate: `${wobble.value}deg` }],
@@ -351,12 +366,12 @@ function AnimatedCrate({ crate, tile, mode, reduceMotion }: { crate: Crate; tile
 }
 
 /** A bee buzzing along its lane: glides tile to tile, bobbing and facing where it flies. */
-function AnimatedBee({ bee, tile, reduceMotion, bob }: { bee: Bee; tile: number; reduceMotion: boolean; bob: SharedValue<number> }) {
+function AnimatedBee({ bee, tile, reduceMotion, bob, snap }: { bee: Bee; tile: number; reduceMotion: boolean; bob: SharedValue<number>; snap: boolean }) {
   const x = useSharedValue(bee.col * tile);
 
   useEffect(() => {
-    x.set(reduceMotion ? bee.col * tile : withTiming(bee.col * tile, { duration: 260, easing: Easing.inOut(Easing.quad) }));
-  }, [bee.col, tile, reduceMotion, x]);
+    x.set(reduceMotion || snap ? bee.col * tile : withTiming(bee.col * tile, { duration: 260, easing: Easing.inOut(Easing.quad) }));
+  }, [bee.col, tile, reduceMotion, snap, x]);
 
   const style = useAnimatedStyle(() => ({
     transform: [
@@ -508,6 +523,8 @@ export function Board({ level, state, tile, skin, lastMove, reduceMotion, onMove
 
   const goalActive = state.starsCollected === allStarsMask(level);
   const won = state.status === 'won';
+  /** Restart (no last move) or undo (a move with an empty path): everything jumps into place. */
+  const snap = !lastMove || lastMove.path.length === 0;
   /** When the hero's last walk ends (the portal bursts then). */
   const arriveMs = won && lastMove ? pathDuration(lastMove.path, level.mode) : 0;
   const items: ReactNode[] = [];
@@ -569,10 +586,10 @@ export function Board({ level, state, tile, skin, lastMove, reduceMotion, onMove
       />
       {items}
       {state.crates.map((c) => (
-        <AnimatedCrate key={c.id} crate={c} tile={tile} mode={level.mode} reduceMotion={reduceMotion} />
+        <AnimatedCrate key={c.id} crate={c} tile={tile} mode={level.mode} reduceMotion={reduceMotion} snap={snap} />
       ))}
       {state.bees.map((b) => (
-        <AnimatedBee key={b.id} bee={b} tile={tile} reduceMotion={reduceMotion} bob={bob} />
+        <AnimatedBee key={b.id} bee={b} tile={tile} reduceMotion={reduceMotion} bob={bob} snap={snap} />
       ))}
       <AnimatedHero
         state={state}

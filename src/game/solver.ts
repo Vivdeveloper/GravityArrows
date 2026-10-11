@@ -75,7 +75,7 @@ const LETTER: Record<string, Direction> = { u: 'up', d: 'down', l: 'left', r: 'r
 /** Winning next moves already worked out for the current level, keyed by game state. */
 let hintCache: { levelId: number; next: Map<string, Direction> } | null = null;
 
-function remember(level: Level, next: Map<string, Direction>, from: GameState, moves: Direction[]) {
+function storeRoute(level: Level, next: Map<string, Direction>, from: GameState, moves: Direction[]) {
   const timed = level.spikes.length > 0;
   let s = from;
   for (const dir of moves) {
@@ -84,13 +84,26 @@ function remember(level: Level, next: Map<string, Direction>, from: GameState, m
   }
 }
 
+/**
+ * Saves a route found by a search. A search can finish after the player has left for another
+ * level, so it only counts if its level is still the cached one (states of different levels can
+ * share a key, and a stale route would hint into a wall).
+ */
+function remember(level: Level, from: GameState, moves: Direction[]) {
+  if (hintCache?.levelId !== level.id) return;
+  storeRoute(level, hintCache.next, from, moves);
+}
+
+/** Levels where a dead-end check already gave up as too big this session (they get a smaller budget). */
+const bigLevels = new Set<number>();
+
 /** Instant answer from the stored route (or earlier searches), if this state is on one. */
 function knownHint(level: Level, state: GameState): Direction | undefined {
   if (hintCache?.levelId !== level.id) {
     const next = new Map<string, Direction>();
     // Every level ships its shortest route (generated levels and src/game/handmade-solutions.json);
     // never solve the whole level here, which could freeze a phone.
-    if (level.solution) remember(level, next, createInitialState(level), [...level.solution].map((c) => LETTER[c]));
+    if (level.solution) storeRoute(level, next, createInitialState(level), [...level.solution].map((c) => LETTER[c]));
     hintCache = { levelId: level.id, next };
   }
   return hintCache.next.get(stateKey(state, level.spikes.length > 0));
@@ -107,16 +120,21 @@ export function nextHint(level: Level, state: GameState): Direction | null {
   if (known) return known;
   const found = solve(level, HINT_STATES, state);
   if (!found) return null;
-  remember(level, hintCache!.next, state, found.moves);
+  remember(level, state, found.moves);
   return found.moves[0];
 }
 
 /**
  * Like nextHint, but a search off the known route pauses every few thousand states so
- * touches and animations keep running. Resolves undefined if `cancelled()` turns true
- * (the player moved or restarted meanwhile).
+ * touches and animations keep running. Resolves null when no way to win exists from here,
+ * 'unknown' when the search was too big to tell (the level may well still be winnable), and
+ * undefined if `cancelled()` turns true (the player moved or restarted meanwhile).
  */
-export async function nextHintAsync(level: Level, state: GameState, cancelled: () => boolean): Promise<Direction | null | undefined> {
+export async function nextHintAsync(
+  level: Level,
+  state: GameState,
+  cancelled: () => boolean,
+): Promise<Direction | null | 'unknown' | undefined> {
   if (state.status !== 'playing') return null;
   const known = knownHint(level, state);
   if (known) return known;
@@ -128,13 +146,20 @@ export async function nextHintAsync(level: Level, state: GameState, cancelled: (
     step = run.next();
   }
   const found = step.value;
-  if (!found || found === 'too-big') return null;
-  remember(level, hintCache!.next, state, found.moves);
+  if (found === 'too-big') return 'unknown';
+  if (!found) return null;
+  remember(level, state, found.moves);
   return found.moves[0];
 }
 
 /** States a dead-end check may explore before giving up (and assuming the level can still be won). */
 const DEAD_END_STATES = 20_000;
+/**
+ * The budget on levels that already proved too big: repeating a 20,000-state search after every
+ * move wastes battery, while a jam usually leaves only a few reachable positions, so a small
+ * search still catches it.
+ */
+const DEAD_END_STATES_BIG = 3_000;
 
 /**
  * Whether the portal can still be reached from `state`. Resolves false only when every reachable
@@ -145,7 +170,7 @@ const DEAD_END_STATES = 20_000;
 export async function canStillWin(level: Level, state: GameState, cancelled: () => boolean): Promise<boolean | undefined> {
   if (state.status !== 'playing') return true;
   if (knownHint(level, state)) return true;
-  const run = search(level, DEAD_END_STATES, state, HINT_SLICE);
+  const run = search(level, bigLevels.has(level.id) ? DEAD_END_STATES_BIG : DEAD_END_STATES, state, HINT_SLICE);
   let step = run.next();
   while (!step.done) {
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -154,7 +179,11 @@ export async function canStillWin(level: Level, state: GameState, cancelled: () 
   }
   const found = step.value;
   if (found === null) return false;
+  if (found === 'too-big') {
+    bigLevels.add(level.id);
+    return true;
+  }
   // Found a way: remember it, so the next moves along it (and hints) are instant.
-  if (found !== 'too-big') remember(level, hintCache!.next, state, found.moves);
+  remember(level, state, found.moves);
   return true;
 }

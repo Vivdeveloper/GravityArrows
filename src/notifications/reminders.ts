@@ -71,8 +71,11 @@ export async function cancelReminders() {
   }
 }
 
-/** Replaces pending reminders with a fresh set counted from now. Does nothing without permission. */
-export async function scheduleReminders(hero: string, level: number) {
+/**
+ * Replaces pending reminders with a fresh set counted from now. Does nothing without permission.
+ * `level` is the next level to play, or null when every level is beaten.
+ */
+export async function scheduleReminders(hero: string, level: number | null) {
   const Notifications = notifications();
   if (!Notifications) return;
   try {

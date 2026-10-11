@@ -1,15 +1,17 @@
+import { isRunningInExpoGo } from 'expo';
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 type AnalyticsModule = typeof import('@react-native-firebase/analytics');
 type CrashlyticsModule = typeof import('@react-native-firebase/crashlytics');
 
 /**
- * Firebase native modules only exist in real Android builds, not in Expo Go, on web, in
- * development or in tests, so they're loaded on demand and every call is a no-op without them.
+ * Firebase native modules only exist in real Android builds, not in Expo Go, on web or in tests,
+ * so they're loaded on demand and every call is a no-op without them.
  * Child-safe settings (no advertising ID, no ad personalisation) live in firebase.json — see docs/firebase.md.
  */
 function load<T>(name: 'analytics' | 'crashlytics'): T | null {
-  if (Platform.OS !== 'android' || __DEV__) return null;
+  if (Platform.OS !== 'android' || isRunningInExpoGo()) return null;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     return (name === 'analytics' ? require('@react-native-firebase/analytics') : require('@react-native-firebase/crashlytics')) as T;
@@ -17,9 +19,6 @@ function load<T>(name: 'analytics' | 'crashlytics'): T | null {
     return null;
   }
 }
-
-const analytics = load<AnalyticsModule>('analytics');
-const crashlytics = load<CrashlyticsModule>('crashlytics');
 
 /** Runs a telemetry call; telemetry must never break the game. */
 function safely(call: () => unknown) {
@@ -31,20 +30,34 @@ function safely(call: () => unknown) {
   }
 }
 
+/**
+ * Only real players count. Development builds and preview (test) APKs use the same Firebase
+ * project, so they switch collection off natively, which also stops the automatic events
+ * (first_open, session_start) and crash reports, and then send nothing themselves.
+ */
+const collect = !__DEV__ && Constants.expoConfig?.extra?.appVariant !== 'preview';
+
+const analyticsModule = load<AnalyticsModule>('analytics');
+const crashlyticsModule = load<CrashlyticsModule>('crashlytics');
+if (!collect) {
+  if (analyticsModule) safely(() => analyticsModule.setAnalyticsCollectionEnabled(analyticsModule.getAnalytics(), false));
+  if (crashlyticsModule) safely(() => crashlyticsModule.setCrashlyticsCollectionEnabled(crashlyticsModule.getCrashlytics(), false));
+}
+const analytics = collect ? analyticsModule : null;
+const crashlytics = collect ? crashlyticsModule : null;
+
 export function trackLevelStart(level: number) {
   if (analytics) safely(() => analytics.logLevelStart(analytics.getAnalytics(), { level }));
   if (crashlytics) {
-    const c = crashlytics.getCrashlytics();
-    safely(() => crashlytics.setAttribute(c, 'level', String(level)));
-    safely(() => crashlytics.log(c, `Level ${level} started`));
+    safely(() => crashlytics.setAttribute(crashlytics.getCrashlytics(), 'level', String(level)));
+    safely(() => crashlytics.log(crashlytics.getCrashlytics(), `Level ${level} started`));
   }
 }
 
 export function trackLevelComplete(level: number, stars: number, moves: number, hints: number) {
   if (analytics) {
-    const a = analytics.getAnalytics();
-    safely(() => analytics.logLevelEnd(a, { level, success: true }));
-    safely(() => analytics.logEvent(a, 'level_result', { level, stars, moves, hints }));
+    safely(() => analytics.logLevelEnd(analytics.getAnalytics(), { level, success: true }));
+    safely(() => analytics.logEvent(analytics.getAnalytics(), 'level_result', { level, stars, moves, hints }));
   }
   if (crashlytics) safely(() => crashlytics.log(crashlytics.getCrashlytics(), `Level ${level} complete`));
 }

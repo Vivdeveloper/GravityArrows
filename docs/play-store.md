@@ -5,9 +5,20 @@ Gravity Arrows is built to meet Google Play's **Families Policy** (target age 5�
 ## Already handled in the app
 
 - No ads, in-app purchases, accounts, sign-in, chat or links out of the app.
-- No personal data collected; progress is stored only on the device (AsyncStorage).
+- No personal data collected; progress is stored only on the device (AsyncStorage). Android Auto Backup is off (`android.allowBackup: false` in `app.json`), so it isn't copied to Google Drive and is deleted with the app, as the privacy policy says.
 - Firebase Analytics and Crashlytics send anonymous game stats and crash reports, with the advertising ID and ad personalisation switched off (see [firebase.md](firebase.md)).
-- Permissions: only `VIBRATE`, `MODIFY_AUDIO_SETTINGS` and `INTERNET` (needed by the React Native runtime). Microphone, storage, overlay and background-service permissions are blocked in `app.json`.
+- Permissions in the final app (check with `npx expo config --type introspect` plus the library manifests):
+
+  | Permission | Why |
+  |---|---|
+  | `INTERNET`, `ACCESS_NETWORK_STATE` | React Native, images, Firebase, update check |
+  | `VIBRATE` | Haptic feedback |
+  | `MODIFY_AUDIO_SETTINGS` | Sound effects and music (`expo-audio`) |
+  | `WAKE_LOCK` | Firebase Analytics sends events in the background |
+  | `POST_NOTIFICATIONS` | Play reminders (Android 13+ asks once, after the first level) |
+  | `RECEIVE_BOOT_COMPLETED` | Keeps scheduled reminders after the phone restarts |
+
+  Blocked in `app.json` → `blockedPermissions`: microphone, storage, overlay, foreground services, the advertising ID (`AD_ID`) and the Privacy Sandbox ad permissions (`ACCESS_ADSERVICES_AD_ID`, `ACCESS_ADSERVICES_ATTRIBUTION`). No exact-alarm permission: reminders use inexact timing.
 - Privacy summary shown in-app under Settings → For grown-ups.
 - Play reminders: local notifications every 3 hours in the daytime, stopping after 3 days without play; permission asked once after the first level; switch in Settings (see [notifications.md](notifications.md)).
 - Forced updates: when Google Play has a newer version, a popup blocks the game until the player updates (Google Play In-App Updates, immediate flow, in `src/components/update-gate.tsx`).

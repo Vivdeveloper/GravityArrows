@@ -3,12 +3,13 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, type AppStateStatus, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { initAudio, setMusicPlaying } from '@/audio/feedback';
 import { AnimatedSplash } from '@/components/animated-splash';
 import { UpdateGate } from '@/components/update-gate';
+import { LEVEL_COUNT } from '@/game/levels';
 import { getSkin } from '@/game/skins';
 import { cancelReminders, scheduleReminders } from '@/notifications/reminders';
 import { Palette } from '@/constants/theme';
@@ -45,7 +46,8 @@ function ReminderController() {
   const { loaded, save } = useGame();
   const enabled = save.settings.reminders;
   const hero = getSkin(save.selectedSkin).name;
-  const level = save.unlockedLevel;
+  // unlockedLevel goes one past the last level once everything is beaten: no "Level 1051".
+  const level = save.unlockedLevel > LEVEL_COUNT ? null : save.unlockedLevel;
 
   useEffect(() => {
     if (!loaded) return;
@@ -66,6 +68,8 @@ function AppStack() {
   const [fontsLoaded] = useFonts({ Fredoka_500Medium, Fredoka_600SemiBold, Fredoka_700Bold });
   const ready = loaded && fontsLoaded;
   const [splashDone, setSplashDone] = useState(false);
+  /** The forced-update popup is open: screen readers must not reach the screens behind it. */
+  const [updateBlocking, setUpdateBlocking] = useState(false);
 
   // The native splash stays up only until the animated one has drawn its first frame.
   const hideNativeSplash = useCallback(() => SplashScreen.hide(), []);
@@ -78,16 +82,18 @@ function AppStack() {
         <>
           <MusicController />
           <ReminderController />
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              animation: 'fade',
-              contentStyle: { backgroundColor: Palette.skyBottom },
-            }}>
-            <Stack.Screen name="index" />
-            <Stack.Screen name="play/[id]" options={{ gestureEnabled: false }} />
-          </Stack>
-          <UpdateGate />
+          <View style={{ flex: 1 }} importantForAccessibility={updateBlocking ? 'no-hide-descendants' : 'auto'}>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                animation: 'fade',
+                contentStyle: { backgroundColor: Palette.skyBottom },
+              }}>
+              <Stack.Screen name="index" />
+              <Stack.Screen name="play/[id]" options={{ gestureEnabled: false }} />
+            </Stack>
+          </View>
+          <UpdateGate onBlockingChange={setUpdateBlocking} />
         </>
       ) : null}
       {splashDone ? null : (

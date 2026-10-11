@@ -14,10 +14,13 @@ import { isUpdateRequired, startForcedUpdate } from '@/update/play-update';
  * Blocks the game with an "update needed" popup whenever Google Play has a newer
  * version. It can't be dismissed; it goes away once the new version is installed.
  */
-export function UpdateGate() {
+export function UpdateGate({ onBlockingChange }: { onBlockingChange?: (blocking: boolean) => void }) {
   const { save } = useGame();
   const [required, setRequired] = useState(false);
   const [starting, setStarting] = useState(false);
+
+  // Lets the app hide everything behind the popup from TalkBack.
+  useEffect(() => onBlockingChange?.(required), [required, onBlockingChange]);
 
   // Check on launch and every time the app comes back (e.g. after cancelling Play's update screen).
   useEffect(() => {

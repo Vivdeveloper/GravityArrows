@@ -37,6 +37,10 @@ The first three levels teach the controls with a coach hand on the board, until 
 
 The hand always points along the level's stored shortest route (the hint system). Level 3 starts with three steps in a straight line so holding pays off; keep a straight run near the start if you redesign it.
 
+## Gravity levels with bees
+
+In gravity levels, everything falls when the player swipes. Bees fly after that fall, so a hero or crate that was resting on a bee can stay in the air until the next swipe. This is a rule of the game, not a bug: several stored solutions (levels 401 onward) use it, for example tapping the same direction again to drop one more tile. Changing it would mean regenerating and re-checking those levels.
+
 ## Stars and coins
 
 - Each level is rated 1 to 3 stars by moves used against its par (`rateMoves` in `src/game/engine.ts`). The best rating is kept.
@@ -50,6 +54,8 @@ The hand always points along the level's stored shortest route (the hint system)
 Some moves can make a level impossible (a crate jammed against a wall, a crack broken behind you). There is no "you lose" screen for kids. Instead:
 
 - After each move, once the hero stops, `canStillWin` in `src/game/solver.ts` searches in the background (in small slices, cancelled by the next move) for any way to the portal.
-- It reports a dead end only when every reachable position was searched. If the search passes `DEAD_END_STATES` (20,000), it assumes the level can still be won, so it never shows a false "stuck".
-- A proven dead end shows **Oops, stuck!** with **Undo** (go back one move; Android Back does the same) and **Restart**. Undo is only offered here.
-- The hint button still says "Let's start again!" if asked from a dead end.
+- It reports a dead end only when every reachable position was searched. If the search passes `DEAD_END_STATES` (20,000), it assumes the level can still be won, so it never shows a false "stuck". On such a big level (about 30 of them), later checks use a smaller budget (`DEAD_END_STATES_BIG`, 3,000) to save battery; a jam usually leaves few reachable positions, so it is still caught.
+- A proven dead end shows **Oops, stuck!** with **Undo** and **Restart** (Android Back = Undo). This Undo goes back as many moves as needed to a position that can still be won: after a fast run the jam can be a few steps back. If it's found while the pause menu is open, it shows when the menu closes.
+- The purple **Undo** button at the top right (where Restart used to be) goes back one move any time. Restart is in the pause menu, so one tap can't wipe a child's progress.
+- The hint button says "Let's start again!" only when no way to win is left, and "Try another way, or undo!" when the level is too big to work out from where the player is.
+- Background searches are cancelled when the player moves, undoes, restarts or leaves the level, and a search for one level can never add hints to another.
