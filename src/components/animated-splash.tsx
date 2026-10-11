@@ -26,12 +26,14 @@ const RAYS = 14;
 /** The bar creeps to here during the intro and finishes once the app is ready. */
 const INTRO_FILL = 0.85;
 const FINISH_MS = 260;
+/** Hand over from the native splash after this long even if the logo image hasn't reported loading. */
+const LOGO_WAIT_MS = 800;
 
 type Props = {
   /** True once fonts and the save file are loaded. */
   ready: boolean;
   reduceMotion: boolean;
-  /** Called once the first frame is on screen, so the native splash can hand over. */
+  /** Called once the logo is on screen, so the native (plain blue) splash can hand over. */
   onShown: () => void;
   onDone: () => void;
 };
@@ -94,25 +96,37 @@ function BurstStar({ angle, dist, size, delay, radius, still }: (typeof STAR_SPO
 type Size = { width: number; height: number };
 
 /**
- * In-app splash that takes over from the static native one: the logo drops in under
- * gravity and bounces, rays turn behind it, stars pop out, then the curtain lifts.
+ * In-app splash that takes over from the static native one: the logo is there from the first
+ * frame and does a gravity hop, rays turn behind it, stars pop out, then the curtain lifts.
  * It measures itself first, so the scene is always sized to the real screen.
  */
 export function AnimatedSplash({ ready, reduceMotion, onShown, onDone }: Props) {
   const [size, setSize] = useState<Size | null>(null);
   const [introDone, setIntroDone] = useState(false);
+  const [logoLoaded, setLogoLoaded] = useState(false);
+  const [handedOver, setHandedOver] = useState(false);
   const exit = useSharedValue(0);
   const progress = useSharedValue(0);
   const height = size?.height ?? 0;
 
   const onLayout = (e: LayoutChangeEvent) => {
     const { width: w, height: h } = e.nativeEvent.layout;
-    if (!size) {
-      onShown();
-      progress.set(withTiming(INTRO_FILL, { duration: reduceMotion ? 600 : INTRO_MS, easing: Easing.out(Easing.quad) }));
-    }
+    if (!size) progress.set(withTiming(INTRO_FILL, { duration: reduceMotion ? 600 : INTRO_MS, easing: Easing.out(Easing.quad) }));
     setSize({ width: w, height: h });
   };
+
+  // Keep the native splash until the logo has loaded, so the hand-over goes straight from blue to
+  // the full scene (no empty frame). A timeout makes sure a slow image never holds the app.
+  useEffect(() => {
+    if (!size || handedOver) return;
+    const handOver = () => {
+      setHandedOver(true);
+      onShown();
+    };
+    if (logoLoaded) return handOver();
+    const t = setTimeout(handOver, LOGO_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [size, logoLoaded, handedOver, onShown]);
 
   useEffect(() => {
     if (!ready || !introDone) return;
@@ -131,7 +145,13 @@ export function AnimatedSplash({ ready, reduceMotion, onShown, onDone }: Props) 
     <Animated.View style={[styles.root, curtain]} onLayout={onLayout} accessibilityLabel="Gravity Arrows is loading">
       {size ? (
         <>
-          <SplashScene size={size} reduceMotion={reduceMotion} onIntroDone={() => setIntroDone(true)} />
+          <SplashScene
+            size={size}
+            reduceMotion={reduceMotion}
+            start={handedOver}
+            onLogoLoaded={() => setLogoLoaded(true)}
+            onIntroDone={() => setIntroDone(true)}
+          />
           <ProgressBar width={Math.min(size.width * 0.64, 280)} progress={progress} />
         </>
       ) : null}
@@ -154,43 +174,59 @@ function ProgressBar({ width, progress }: { width: number; progress: SharedValue
   );
 }
 
-function SplashScene({ size, reduceMotion, onIntroDone }: { size: Size; reduceMotion: boolean; onIntroDone: () => void }) {
+function SplashScene({
+  size,
+  reduceMotion,
+  start,
+  onLogoLoaded,
+  onIntroDone,
+}: {
+  size: Size;
+  reduceMotion: boolean;
+  /** True once the native splash has handed over: the intro plays from then on. */
+  start: boolean;
+  onLogoLoaded: () => void;
+  onIntroDone: () => void;
+}) {
   const { width, height } = size;
   const logoW = Math.min(width * 0.78, 340);
   const logoH = logoW * LOGO_RATIO;
   const burst = Math.hypot(width, height) * 1.1;
 
-  const drop = useSharedValue(reduceMotion ? 0 : -height);
+  // The logo is in place from the very first frame (no empty blue screen), then hops.
+  const drop = useSharedValue(0);
   const tilt = useSharedValue(0);
   const rays = useSharedValue(0);
 
   useEffect(() => {
+    if (!start) return;
     const t = setTimeout(onIntroDone, reduceMotion ? 600 : INTRO_MS);
     if (!reduceMotion) {
-      // Fall, then two shrinking bounces — the game's gravity in one move.
+      // A gravity hop: jump up, fall back and land with two shrinking bounces.
       drop.set(
         withSequence(
-          withTiming(0, { duration: 560, easing: Easing.in(Easing.quad) }),
-          withTiming(-logoH * 0.16, { duration: 200, easing: Easing.out(Easing.quad) }),
-          withTiming(0, { duration: 200, easing: Easing.in(Easing.quad) }),
-          withTiming(-logoH * 0.05, { duration: 120, easing: Easing.out(Easing.quad) }),
-          withTiming(0, { duration: 120, easing: Easing.in(Easing.quad) }),
+          withTiming(-logoH * 0.3, { duration: 280, easing: Easing.out(Easing.quad) }),
+          withTiming(0, { duration: 300, easing: Easing.in(Easing.quad) }),
+          withTiming(-logoH * 0.1, { duration: 180, easing: Easing.out(Easing.quad) }),
+          withTiming(0, { duration: 180, easing: Easing.in(Easing.quad) }),
+          withTiming(-logoH * 0.03, { duration: 110, easing: Easing.out(Easing.quad) }),
+          withTiming(0, { duration: 110, easing: Easing.in(Easing.quad) }),
         ),
       );
       tilt.set(
         withSequence(
-          withTiming(-7, { duration: 560 }),
-          withTiming(4, { duration: 200 }),
-          withTiming(-2, { duration: 200 }),
+          withTiming(-6, { duration: 280 }),
+          withTiming(4, { duration: 300 }),
+          withTiming(-2, { duration: 180 }),
           withTiming(0, { duration: 240 }),
         ),
       );
       rays.set(withRepeat(withTiming(1, { duration: 16000, easing: Easing.linear }), -1, false));
     }
     return () => clearTimeout(t);
-    // Mount only: the intro plays once.
+    // Runs once, when the scene takes over from the native splash.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [start]);
 
   const logoStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: drop.get() }, { rotate: `${tilt.get()}deg` }],
@@ -202,11 +238,11 @@ function SplashScene({ size, reduceMotion, onIntroDone }: { size: Size; reduceMo
       <Animated.View style={[styles.center, raysStyle]} pointerEvents="none">
         <Sunburst size={burst} />
       </Animated.View>
-      {STAR_SPOTS.map((s) => (
-        <BurstStar key={s.angle} {...s} radius={logoW} still={reduceMotion} />
-      ))}
+      {start
+        ? STAR_SPOTS.map((s) => <BurstStar key={s.angle} {...s} radius={logoW} still={reduceMotion} />)
+        : null}
       <Animated.View style={logoStyle}>
-        <Image source={LOGO} style={{ width: logoW, height: logoH }} contentFit="contain" />
+        <Image source={LOGO} style={{ width: logoW, height: logoH }} contentFit="contain" onLoad={onLogoLoaded} transition={0} />
       </Animated.View>
     </>
   );

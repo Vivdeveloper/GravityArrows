@@ -29,6 +29,12 @@ Only images the code `require`s ship in the app. Keep large source art (PNG orig
 
 ## Splash screen
 
-There is one visible splash: the animated one in `src/components/animated-splash.tsx` (the logo drops in, stars, progress bar). Android's own launch splash is only the blue background (`#3FA9F5`): `assets/images/splash-icon.png` is deliberately a transparent image. If it showed the logo, players saw it appear, vanish and drop in again, which looked like two splash screens. Keep the native background colour and the animated splash colour the same.
+There is one visible splash: the animated one in `src/components/animated-splash.tsx` (logo, sunburst, stars, progress bar). Android's own launch splash is only the blue background (`#3FA9F5`): `assets/images/splash-icon.png` is deliberately a transparent image. If it showed the logo, players saw it appear, vanish and come back, which looked like two splash screens. Keep the native background colour and the animated splash colour the same.
 
-Expo Go and development builds show their own loading screen first; only release builds (preview or production) show the real launch.
+To keep the plain blue moment as short as possible:
+
+- The logo is in place from the animated splash's first frame and then does a gravity hop. It never falls in from off-screen, which used to add half a second of empty blue.
+- The native splash stays up until the logo image has loaded (at most `LOGO_WAIT_MS`, 0.8 s), so the hand-over goes straight from blue to the full scene.
+- What's left is Android starting the app and loading the JavaScript: about 0.5 to 1.5 s in release builds.
+
+Expo Go and development builds load the code from your computer first, so their blue screen is much longer. Judge the launch on a preview or production build.
