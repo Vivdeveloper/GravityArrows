@@ -5,6 +5,7 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
+  withDelay,
   withRepeat,
   withSequence,
   withTiming,
@@ -14,6 +15,7 @@ import Animated, {
 
 import { crackCrumble, keyCollect, starCollect, tileSwapIn, tileSwapOut } from '@/components/animations';
 import { Avatar } from '@/components/avatar';
+import { INK } from '@/components/comic-button';
 import { ArrowIcon } from '@/components/icons';
 import {
   allStarsMask,
@@ -47,11 +49,14 @@ function stepMs(path: PathStep[], mode: 'walk' | 'gravity'): number {
   return Math.min(STEP_MS[mode], 1200 / Math.max(1, path.length));
 }
 
-/** How long the hero animation for a path takes, so the UI can wait before celebrating. */
+/** How long the hero animation for a path takes, so the UI can wait before the level ends. */
 export function pathDuration(path: PathStep[], mode: 'walk' | 'gravity'): number {
   const step = stepMs(path, mode);
   return path.reduce((ms, p) => ms + (p.jump ? step * 2 : step), 0);
 }
+
+/** How long the hero takes to spin into the portal after reaching it. */
+export const PORTAL_ENTER_MS = 600;
 
 export type LastMove = { seq: number; dir: Direction; path: PathStep[]; from: Position; facingLeft: boolean };
 
@@ -62,7 +67,6 @@ type Props = {
   skin: Skin;
   lastMove: LastMove | null;
   reduceMotion: boolean;
-  celebrating: boolean;
   /** Lets screen-reader users move without swiping. */
   onMove?: (dir: Direction) => void;
   /** Direction of the next good move, shown as a bouncing arrow next to the hero. */
@@ -228,9 +232,22 @@ function Bobbing({ children, bob, phase, tile }: { children: ReactNode; bob: Sha
 }
 
 /** Once every star is collected, the portal glows and sparkles orbit around it. */
-function GoalGlow({ bob, tile, active }: { bob: SharedValue<number>; tile: number; active: boolean }) {
-  const glow = useAnimatedStyle(() => ({ opacity: active ? 0.35 + Math.sin(bob.value * Math.PI * 2) * 0.25 : 0 }));
-  const orbit = useAnimatedStyle(() => ({ opacity: active ? 1 : 0, transform: [{ rotate: `${bob.value * 360}deg` }] }));
+function GoalGlow({ bob, tile, active, won, delay }: { bob: SharedValue<number>; tile: number; active: boolean; won: boolean; delay: number }) {
+  /** 0 → 1 once the hero has reached the portal: a bright flash and sparkles bursting out. */
+  const burst = useSharedValue(0);
+  useEffect(() => {
+    cancelAnimation(burst);
+    burst.set(won && active ? withDelay(delay, withTiming(1, { duration: 750, easing: Easing.out(Easing.quad) })) : 0);
+  }, [won, active, delay, burst]);
+
+  const glow = useAnimatedStyle(() => {
+    if (!active) return { opacity: 0 };
+    const idle = 0.35 + Math.sin(bob.value * Math.PI * 2) * 0.25;
+    const b = burst.value;
+    // Flash to full brightness as the hero arrives, then fade.
+    return { opacity: b > 0 ? (b < 0.25 ? idle + (1 - idle) * (b / 0.25) : 1 - (b - 0.25) / 0.75) : idle };
+  });
+  const orbit = useAnimatedStyle(() => ({ opacity: active && burst.value === 0 ? 1 : 0, transform: [{ rotate: `${bob.value * 360}deg` }] }));
   const dot = tile * 0.14;
   return (
     <>
@@ -252,7 +269,46 @@ function GoalGlow({ bob, tile, active }: { bob: SharedValue<number>; tile: numbe
           />
         ))}
       </Animated.View>
+      {won && active
+        ? BURST_ANGLES.map((deg) => <BurstSparkle key={deg} deg={deg} burst={burst} tile={tile} />)
+        : null}
     </>
+  );
+}
+
+const BURST_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315];
+
+/** One sparkle flying out of the portal when the hero arrives. */
+function BurstSparkle({ deg, burst, tile }: { deg: number; burst: SharedValue<number>; tile: number }) {
+  const size = tile * (deg % 90 === 0 ? 0.18 : 0.12);
+  const a = (deg * Math.PI) / 180;
+  const style = useAnimatedStyle(() => {
+    const d = burst.value * tile * 0.95;
+    return {
+      opacity: burst.value === 0 ? 0 : 1 - burst.value,
+      transform: [{ translateX: Math.cos(a) * d }, { translateY: Math.sin(a) * d }, { rotate: `${burst.value * 180}deg` }],
+    };
+  });
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.sparkle, styles.burst, { width: size, height: size, borderRadius: size * 0.3, left: tile / 2 - size / 2, top: tile / 2 - size / 2 }, style]}
+    />
+  );
+}
+
+/** Gold arrow bobbing above the open portal: "go here!" */
+function PortalPointer({ goal, tile, bob, reduceMotion }: { goal: Position; tile: number; bob: SharedValue<number>; reduceMotion: boolean }) {
+  const size = tile * 0.55;
+  const style = useAnimatedStyle(() => ({
+    transform: [{ translateY: reduceMotion ? 0 : Math.abs(Math.sin(bob.value * Math.PI * 3)) * -tile * 0.14 }],
+  }));
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.pointer, { left: goal.col * tile + (tile - size) / 2, top: goal.row * tile - size * 0.85, width: size, height: size }, style]}>
+      <ArrowIcon direction="down" size={size} color="#FFD21F" stroke={INK} strokeWidth={4} />
+    </Animated.View>
   );
 }
 
@@ -324,7 +380,6 @@ function AnimatedHero({
   lastMove,
   mode,
   reduceMotion,
-  celebrating,
   bob,
 }: {
   state: GameState;
@@ -333,7 +388,6 @@ function AnimatedHero({
   lastMove: LastMove | null;
   mode: 'walk' | 'gravity';
   reduceMotion: boolean;
-  celebrating: boolean;
   bob: SharedValue<number>;
 }) {
   const x = useSharedValue(state.player.col * tile);
@@ -343,16 +397,19 @@ function AnimatedHero({
   /** Lean in degrees while whooshing along in gravity mode. */
   const lean = useSharedValue(0);
   const flip = useSharedValue(1);
+  /** 0 → 1 as the hero spins into the portal at the end of a level. */
+  const portal = useSharedValue(0);
 
   // Snap into place when the level restarts or the board is resized.
   // (The animation effect below runs afterwards and takes over for real moves.)
   const restarted = lastMove === null;
   useEffect(() => {
-    for (const v of [x, y, hop, lean]) cancelAnimation(v);
+    for (const v of [x, y, hop, lean, portal]) cancelAnimation(v);
     x.set(state.player.col * tile);
     y.set(state.player.row * tile);
     hop.set(0);
     lean.set(0);
+    portal.set(0);
     if (restarted) flip.set(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restarted, tile]);
@@ -407,16 +464,20 @@ function AnimatedHero({
         ),
       );
     }
+    if (state.status === 'won') {
+      // Reached the portal: once the walk ends, spin into it and vanish.
+      portal.set(withDelay(pathDuration(lastMove.path, mode), withTiming(1, { duration: PORTAL_ENTER_MS, easing: Easing.in(Easing.quad) })));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastMove?.seq]);
 
   const style = useAnimatedStyle(() => {
-    const party = celebrating ? Math.sin(bob.value * Math.PI * 4) : 0;
     return {
+      opacity: 1 - portal.value,
       transform: [
         { translateX: x.value },
-        { translateY: y.value - hop.value * tile * 0.22 - (celebrating ? Math.abs(party) * tile * 0.25 : 0) },
-        { rotate: `${lean.value + party * 10}deg` },
+        { translateY: y.value - hop.value * tile * 0.22 + portal.value * tile * 0.12 },
+        { rotate: `${lean.value + portal.value * 720}deg` },
         { scaleX: flip.value },
       ],
     };
@@ -432,7 +493,7 @@ function AnimatedHero({
   );
 }
 
-export function Board({ level, state, tile, skin, lastMove, reduceMotion, celebrating, onMove, hint, coach }: Props) {
+export function Board({ level, state, tile, skin, lastMove, reduceMotion, onMove, hint, coach }: Props) {
   const bob = useSharedValue(0);
 
   useEffect(() => {
@@ -446,6 +507,9 @@ export function Board({ level, state, tile, skin, lastMove, reduceMotion, celebr
   }, [reduceMotion, bob]);
 
   const goalActive = state.starsCollected === allStarsMask(level);
+  const won = state.status === 'won';
+  /** When the hero's last walk ends (the portal bursts then). */
+  const arriveMs = won && lastMove ? pathDuration(lastMove.path, level.mode) : 0;
   const items: ReactNode[] = [];
   const sprite = tile * 0.8;
 
@@ -478,7 +542,7 @@ export function Board({ level, state, tile, skin, lastMove, reduceMotion, celebr
       } else if (ch === 'G') {
         items.push(
           <View key={key} style={{ position: 'absolute', left: col * tile, top: row * tile, width: tile, height: tile }} pointerEvents="none">
-            <GoalGlow bob={bob} tile={tile} active={goalActive && !reduceMotion} />
+            <GoalGlow bob={bob} tile={tile} active={goalActive && !reduceMotion} won={won} delay={arriveMs} />
           </View>,
         );
       }
@@ -517,9 +581,9 @@ export function Board({ level, state, tile, skin, lastMove, reduceMotion, celebr
         lastMove={lastMove}
         mode={level.mode}
         reduceMotion={reduceMotion}
-        celebrating={celebrating}
         bob={bob}
       />
+      {goalActive && !won ? <PortalPointer goal={level.goal} tile={tile} bob={bob} reduceMotion={reduceMotion} /> : null}
       {hint ? <HintArrow dir={hint} from={state.player} tile={tile} reduceMotion={reduceMotion} /> : null}
       {coach && !hint ? (
         <CoachHand key={`${coach.dir}-${coach.hold}`} dir={coach.dir} hold={coach.hold} from={state.player} tile={tile} reduceMotion={reduceMotion} />
@@ -650,6 +714,8 @@ const styles = StyleSheet.create({
     bottom: '12%',
     backgroundColor: '#E6FCFF',
   },
+  pointer: { position: 'absolute', zIndex: 4 },
+  burst: { backgroundColor: '#FFE66D', borderColor: '#F2A30F' },
   sparkle: {
     position: 'absolute',
     backgroundColor: '#FFFFFF',

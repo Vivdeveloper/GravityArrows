@@ -10,9 +10,9 @@ import { playMoveFeedback } from '@/audio/feedback';
 import { panelSlam } from '@/components/animations';
 import { BubbleText } from '@/components/bubble-text';
 import { ComicButton, INK } from '@/components/comic-button';
-import { Board, pathDuration, type LastMove } from '@/components/game/board';
+import { Board, pathDuration, PORTAL_ENTER_MS, type LastMove } from '@/components/game/board';
 import { createHoldRunner, MIN_SWIPE } from '@/components/game/hold-runner';
-import { BLOCK_RATIO, SCENERY, WALL_TILES } from '@/components/game/tile-images';
+import { BLOCK_RATIO, SCENERY, TILES, WALL_TILES } from '@/components/game/tile-images';
 import { IntroOverlay, LevelCompleteOverlay, PauseOverlay } from '@/components/game/overlays';
 import { ArrowIcon, FootprintsIcon, KeyIcon, LightbulbIcon, PauseIcon, RestartIcon, StarIcon, StopwatchIcon } from '@/components/icons';
 import { InkIcon } from '@/components/ink-icon';
@@ -124,6 +124,7 @@ function LevelSign({ id, starsGot, starsTotal }: { id: number; starsGot: number;
 /** Pops up when the hero reaches the portal before finding every star. Never blocks swiping. */
 type NoticeInfo =
   | { seq: number; kind: 'stars'; left: number }
+  | { seq: number; kind: 'portal-open' }
   | { seq: number; kind: 'blocked'; reason: BlockedReason; dir: Direction };
 
 /** Popup in the middle of the board: stars still missing at the portal, or why a move didn't work. */
@@ -135,6 +136,14 @@ function Notice({ notice, reduceMotion }: { notice: NoticeInfo; reduceMotion: bo
     icon = <StarIcon size={30} />;
     title = 'Collect all the stars first!';
     tip = `${notice.left} ${notice.left === 1 ? 'star' : 'stars'} left, then the portal opens`;
+  } else if (notice.kind === 'portal-open') {
+    icon = (
+      <View style={styles.noticeTile}>
+        <ExpoImage source={TILES.goalOn} style={styles.noticeTileImage} contentFit="cover" />
+      </View>
+    );
+    title = 'All stars found!';
+    tip = 'Now go to the portal. Follow the gold arrow!';
   } else {
     const r = notice.reason;
     // Show the very thing in the way (rock, bush, tree), so the words and the board match.
@@ -153,8 +162,8 @@ function Notice({ notice, reduceMotion }: { notice: NoticeInfo; reduceMotion: bo
   return (
     <Animated.View
       pointerEvents="none"
-      // "Something is in the way" sits at the top so it never hides the hero; the stars reminder stays centred.
-      style={[styles.notice, notice.kind === 'blocked' && styles.noticeTop]}
+      // Tips during play sit at the top so they never hide the hero; the stars reminder stays centred.
+      style={[styles.notice, notice.kind !== 'stars' && styles.noticeTop]}
       entering={reduceMotion ? undefined : panelSlam}
       exiting={reduceMotion ? undefined : FadeOut.duration(200)}>
       {icon}
@@ -354,6 +363,14 @@ function Game({ level }: { level: Level }) {
       AccessibilityInfo.announceForAccessibility(`Collect all the stars first. ${left} left.`);
     }
 
+    // The last star was just picked up and the level isn't over: point the way to the portal.
+    const allNow = countBits(res.state.starsCollected) === level.stars.length;
+    const allBefore = countBits(state.starsCollected) === level.stars.length;
+    if (level.stars.length > 0 && allNow && !allBefore && res.state.status === 'playing') {
+      showNotice({ seq: seq.current, kind: 'portal-open' }, 2600);
+      AccessibilityInfo.announceForAccessibility('All stars found! Now go to the portal.');
+    }
+
     if (res.state.status === 'won') {
       const timeMs = Date.now() - startedAt.current - pausedTotal.current;
       const stars = rateMoves(level, res.state.moves);
@@ -368,7 +385,7 @@ function Game({ level }: { level: Level }) {
           markRemindersAsked();
           askReminderPermission();
         }
-      }, reduceMotion ? 250 : pathDuration(res.path, level.mode) + 650);
+      }, reduceMotion ? 250 : pathDuration(res.path, level.mode) + PORTAL_ENTER_MS + 250);
     }
     if (res.state.status === 'won') return null;
     return reduceMotion ? 0 : pathDuration(res.path, level.mode);
@@ -413,6 +430,9 @@ function Game({ level }: { level: Level }) {
     if (hint) return 'Swipe this way!';
     if (ranFast) return 'Super fast! 🚀';
     if (training && !coachDone) return COACH_TEXT[training];
+    if (state.status === 'playing' && level.stars.length > 0 && countBits(state.starsCollected) === level.stars.length) {
+      return 'Go to the portal!';
+    }
     return level.mode === 'gravity' ? 'Swipe to flip gravity!' : 'Swipe to move!';
   })();
 
@@ -421,7 +441,6 @@ function Game({ level }: { level: Level }) {
 
   const tile = Math.floor(Math.min(area.width / level.cols, area.height / (level.rows + BLOCK_RATIO - 1), 76));
   const starsGot = countBits(state.starsCollected);
-  const celebrating = state.status === 'won';
 
   return (
     <View style={styles.root}>
@@ -474,7 +493,6 @@ function Game({ level }: { level: Level }) {
                 skin={skin}
                 lastMove={lastMove}
                 reduceMotion={reduceMotion}
-                celebrating={celebrating}
                 onMove={onMove}
                 hint={hint === 'stuck' || hint === 'thinking' ? null : hint}
                 coach={coachDir ? { dir: coachDir, hold: training === 'hold' } : null}
