@@ -15,9 +15,10 @@ export type Solution = { moves: Direction[]; explored: number };
 
 /**
  * Breadth-first search for the shortest solution. It pauses (yields) after every `slice`
- * explored states, so a caller can spread a long search over several frames.
+ * explored states, so a caller can spread a long search over several frames. Ends with null when
+ * every reachable state was tried and none wins, or 'too-big' when it gave up at `maxStates`.
  */
-function* search(level: Level, maxStates: number, start: GameState, slice: number): Generator<void, Solution | null> {
+function* search(level: Level, maxStates: number, start: GameState, slice: number): Generator<void, Solution | null | 'too-big'> {
   // Spikes depend on the move number.
   const timed = level.spikes.length > 0;
   const seen = new Map<string, { prev: string | null; dir: Direction | null }>();
@@ -43,7 +44,7 @@ function* search(level: Level, maxStates: number, start: GameState, slice: numbe
           }
           return { moves, explored: seen.size };
         }
-        if (seen.size > maxStates) return null;
+        if (seen.size > maxStates) return 'too-big';
         next.push({ key: k, state: result.state });
         if (++sinceYield >= slice) {
           sinceYield = 0;
@@ -61,7 +62,7 @@ export function solve(level: Level, maxStates = 500_000, start: GameState = crea
   const run = search(level, maxStates, start, Infinity);
   let step = run.next();
   while (!step.done) step = run.next();
-  return step.value;
+  return step.value === 'too-big' ? null : step.value;
 }
 
 /** States a hint search may explore away from the known route. */
@@ -127,7 +128,33 @@ export async function nextHintAsync(level: Level, state: GameState, cancelled: (
     step = run.next();
   }
   const found = step.value;
-  if (!found) return null;
+  if (!found || found === 'too-big') return null;
   remember(level, hintCache!.next, state, found.moves);
   return found.moves[0];
+}
+
+/** States a dead-end check may explore before giving up (and assuming the level can still be won). */
+const DEAD_END_STATES = 20_000;
+
+/**
+ * Whether the portal can still be reached from `state`. Resolves false only when every reachable
+ * position was searched and none wins (say, a crate jammed against a wall); if the search gets too
+ * big it resolves true, so a child is never told they're stuck when they aren't. Pauses like
+ * nextHintAsync, and resolves undefined if `cancelled()` turns true.
+ */
+export async function canStillWin(level: Level, state: GameState, cancelled: () => boolean): Promise<boolean | undefined> {
+  if (state.status !== 'playing') return true;
+  if (knownHint(level, state)) return true;
+  const run = search(level, DEAD_END_STATES, state, HINT_SLICE);
+  let step = run.next();
+  while (!step.done) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (cancelled()) return undefined;
+    step = run.next();
+  }
+  const found = step.value;
+  if (found === null) return false;
+  // Found a way: remember it, so the next moves along it (and hints) are instant.
+  if (found !== 'too-big') remember(level, hintCache!.next, state, found.moves);
+  return true;
 }

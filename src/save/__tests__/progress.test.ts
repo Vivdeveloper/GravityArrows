@@ -7,6 +7,7 @@ import {
   buySkin,
   COINS_PER_STAR,
   DEFAULT_SAVE,
+  REPLAY_BONUS,
   sanitizeSave,
   selectSkin,
   totalStars,
@@ -20,6 +21,8 @@ jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
 
+const DAY = '2026-10-11';
+
 describe('level results', () => {
   it('unlocks the next level and pays coins for stars', () => {
     const r = applyLevelResult(DEFAULT_SAVE, 1, 2, 12);
@@ -30,17 +33,34 @@ describe('level results', () => {
     expect(r.unlockedNext).toBe(true);
   });
 
-  it('keeps the best rating and only pays for new stars', () => {
-    const first = applyLevelResult(DEFAULT_SAVE, 1, 2, 12).save;
-    const worse = applyLevelResult(first, 1, 1, 20);
+  it('keeps the best rating and pays for new stars, not the replay bonus too', () => {
+    const first = applyLevelResult(DEFAULT_SAVE, 1, 2, 12, DAY).save;
+    const worse = applyLevelResult(first, 1, 1, 20, DAY);
     expect(worse.save.levelStars[1]).toBe(2);
     expect(worse.save.bestMoves[1]).toBe(12);
-    expect(worse.coinsEarned).toBe(0);
-    const better = applyLevelResult(first, 1, 3, 8);
+    const better = applyLevelResult(first, 1, 3, 8, DAY);
+    expect(better.replayBonus).toBe(false);
     expect(better.save.levelStars[1]).toBe(3);
     expect(better.save.bestMoves[1]).toBe(8);
     expect(better.coinsEarned).toBe(COINS_PER_STAR);
     expect(totalStars(better.save)).toBe(3);
+  });
+
+  it('pays a small replay bonus once per level per day', () => {
+    const done = applyLevelResult(DEFAULT_SAVE, 1, 3, 8, DAY).save;
+    const replay = applyLevelResult(done, 1, 3, 8, DAY);
+    expect(replay.coinsEarned).toBe(REPLAY_BONUS);
+    expect(replay.replayBonus).toBe(true);
+    const again = applyLevelResult(replay.save, 1, 3, 8, DAY);
+    expect(again.coinsEarned).toBe(0); // same level, same day: no farming
+    expect(applyLevelResult(replay.save, 2, 3, 8, DAY).replayBonus).toBe(false); // level 2 is new, not a replay
+    const tomorrow = applyLevelResult(again.save, 1, 3, 8, '2026-10-12');
+    expect(tomorrow.coinsEarned).toBe(REPLAY_BONUS);
+    expect(tomorrow.save.replayBonusDay).toEqual({ 1: '2026-10-12' }); // old days are dropped
+  });
+
+  it('first time through a level is never a replay', () => {
+    expect(applyLevelResult(DEFAULT_SAVE, 1, 1, 30, DAY).replayBonus).toBe(false);
   });
 
   it('replaying an old level never re-locks later levels', () => {

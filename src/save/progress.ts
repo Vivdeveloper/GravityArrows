@@ -29,10 +29,20 @@ export type SaveData = {
   seenIntros: number[];
   /** Whether Android's notification permission has been asked for (asked once, after the first level). */
   remindersAsked: boolean;
+  /** Level id → local day ("2026-10-11") its replay bonus was last paid. Only today's entries are kept. */
+  replayBonusDay: Record<number, string>;
   settings: Settings;
 };
 
 export const COINS_PER_STAR = 10;
+/** Coins for replaying a finished level without new stars: once per level per day, so it can't be farmed. */
+export const REPLAY_BONUS = 5;
+
+/** The player's local calendar day, e.g. "2026-10-11". */
+export function localDay(date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
 
 export const DEFAULT_SETTINGS: Settings = {
   sound: true,
@@ -52,21 +62,34 @@ export const DEFAULT_SAVE: SaveData = {
   selectedSkin: 'leo',
   seenIntros: [],
   remindersAsked: false,
+  replayBonusDay: {},
   settings: DEFAULT_SETTINGS,
 };
 
 export type LevelResult = {
   save: SaveData;
+  /** New-star coins plus any replay bonus. */
   coinsEarned: number;
+  /** True when the coins are today's replay bonus for this level. */
+  replayBonus: boolean;
   newBestStars: boolean;
   unlockedNext: boolean;
 };
 
-/** Records a completed level: unlocks the next one, keeps the best rating and pays coins for new stars only. */
-export function applyLevelResult(save: SaveData, levelId: number, stars: number, moves: number): LevelResult {
+/**
+ * Records a completed level: unlocks the next one, keeps the best rating and pays coins for new
+ * stars. Replaying a finished level without new stars pays REPLAY_BONUS, once per level per day.
+ */
+export function applyLevelResult(save: SaveData, levelId: number, stars: number, moves: number, today = localDay()): LevelResult {
   const previousStars = save.levelStars[levelId] ?? 0;
   const bestStars = Math.max(previousStars, stars);
-  const coinsEarned = (bestStars - previousStars) * COINS_PER_STAR;
+  const starCoins = (bestStars - previousStars) * COINS_PER_STAR;
+  const replayBonus = starCoins === 0 && previousStars > 0 && save.replayBonusDay[levelId] !== today;
+  const coinsEarned = starCoins + (replayBonus ? REPLAY_BONUS : 0);
+  // Keep only today's entries, so the record never grows.
+  const replayBonusDay = replayBonus
+    ? { ...Object.fromEntries(Object.entries(save.replayBonusDay).filter(([, day]) => day === today)), [levelId]: today }
+    : save.replayBonusDay;
   const previousBest = save.bestMoves[levelId];
   const nextUnlocked = Math.min(LEVEL_COUNT + 1, Math.max(save.unlockedLevel, levelId + 1));
 
@@ -77,8 +100,10 @@ export function applyLevelResult(save: SaveData, levelId: number, stars: number,
       levelStars: { ...save.levelStars, [levelId]: bestStars },
       bestMoves: { ...save.bestMoves, [levelId]: previousBest === undefined ? moves : Math.min(previousBest, moves) },
       coins: save.coins + coinsEarned,
+      replayBonusDay,
     },
     coinsEarned,
+    replayBonus,
     newBestStars: bestStars > previousStars,
     unlockedNext: nextUnlocked > save.unlockedLevel,
   };
@@ -129,6 +154,16 @@ function numberMap(v: unknown, min: number, max: number): Record<number, number>
   return out;
 }
 
+function dayMap(v: unknown): Record<number, string> {
+  const out: Record<number, string> = {};
+  if (!isRecord(v)) return out;
+  for (const [k, day] of Object.entries(v)) {
+    const id = Number(k);
+    if (Number.isInteger(id) && id >= 1 && id <= LEVEL_COUNT && typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)) out[id] = day;
+  }
+  return out;
+}
+
 /** Turns whatever is in storage into a valid save, falling back to defaults for anything broken. */
 export function sanitizeSave(raw: unknown): SaveData {
   if (!isRecord(raw)) return DEFAULT_SAVE;
@@ -154,6 +189,7 @@ export function sanitizeSave(raw: unknown): SaveData {
     selectedSkin: selected,
     seenIntros: Array.isArray(raw.seenIntros) ? raw.seenIntros.filter((n): n is number => typeof n === 'number') : [],
     remindersAsked: raw.remindersAsked === true,
+    replayBonusDay: dayMap(raw.replayBonusDay),
     settings: {
       sound: flag('sound'),
       music: flag('music'),

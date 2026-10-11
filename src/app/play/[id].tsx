@@ -13,7 +13,7 @@ import { ComicButton, INK } from '@/components/comic-button';
 import { Board, pathDuration, PORTAL_ENTER_MS, type LastMove } from '@/components/game/board';
 import { createHoldRunner, MIN_SWIPE } from '@/components/game/hold-runner';
 import { BLOCK_RATIO, SCENERY, TILES, WALL_TILES } from '@/components/game/tile-images';
-import { IntroOverlay, LevelCompleteOverlay, PauseOverlay } from '@/components/game/overlays';
+import { IntroOverlay, LevelCompleteOverlay, PauseOverlay, StuckOverlay } from '@/components/game/overlays';
 import { ArrowIcon, FootprintsIcon, KeyIcon, LightbulbIcon, PauseIcon, RestartIcon, StarIcon, StopwatchIcon } from '@/components/icons';
 import { InkIcon } from '@/components/ink-icon';
 import { Fonts, MaxContentWidth, Palette } from '@/constants/theme';
@@ -21,8 +21,8 @@ import { BLOCKED_TEXT, blockedReason, type BlockedReason } from '@/game/blocked'
 import { countBits, createInitialState, move, rateMoves } from '@/game/engine';
 import { getLevel, LEVEL_COUNT } from '@/game/levels';
 import { getSkin } from '@/game/skins';
-import { nextHint, nextHintAsync } from '@/game/solver';
-import type { Direction, Level } from '@/game/types';
+import { canStillWin, nextHint, nextHintAsync } from '@/game/solver';
+import type { Direction, GameState, Level } from '@/game/types';
 import { useArrowKeys } from '@/input/arrow-keys';
 import { useGame } from '@/save/game-provider';
 import { askReminderPermission } from '@/notifications/reminders';
@@ -38,10 +38,10 @@ export default function PlayScreen() {
   return <Game key={level.id} level={level} />;
 }
 
-type Overlay = 'none' | 'intro' | 'pause' | 'complete';
+type Overlay = 'none' | 'intro' | 'pause' | 'complete' | 'stuck';
 /** A hint direction, 'thinking' while a long search runs, or 'stuck' when the level needs a restart. */
 type Hint = Direction | 'thinking' | 'stuck' | null;
-type Result = { stars: number; coinsEarned: number; timeMs: number };
+type Result = { stars: number; coinsEarned: number; replayBonus: boolean; timeMs: number };
 
 /** The first levels teach the controls with a coach hand on the board (until finished once). */
 type Training = 'swipe' | 'keep' | 'hold';
@@ -240,6 +240,10 @@ function Game({ level }: { level: Level }) {
   const hintsUsed = useRef(0);
   /** Bumped by every move/restart so an unfinished hint search is dropped. */
   const hintToken = useRef(0);
+  /** Game states before each move, for Undo. */
+  const history = useRef<GameState[]>([]);
+  /** Bumped on every move, undo and restart, so an older dead-end check is ignored. */
+  const deadEndToken = useRef(0);
   const endTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const coachTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -269,6 +273,45 @@ function Game({ level }: { level: Level }) {
     setOverlay('none');
   };
 
+  const clock = useCallback(() => Date.now() - startedAt.current - pausedTotal.current, []);
+
+  const restart = () => {
+    if (endTimer.current) clearTimeout(endTimer.current);
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    setNotice(null);
+    if (coachTimer.current) clearTimeout(coachTimer.current);
+    setCoachShown(true);
+    setRun((n) => n + 1);
+    setState(createInitialState(level));
+    setLastMove(null);
+    setResult(null);
+    setHint(null);
+    hintToken.current += 1;
+    history.current = [];
+    deadEndToken.current += 1;
+    startedAt.current = Date.now();
+    pausedAt.current = null;
+    pausedTotal.current = 0;
+    hintsUsed.current = 0;
+    trackLevelStart(level.id);
+    setOverlay('none');
+  };
+
+  /** Goes back one move (from the "stuck" popup). With nothing to undo it starts the level again. */
+  const undo = () => {
+    const previous = history.current.pop();
+    if (!previous) return restart();
+    deadEndToken.current += 1;
+    hintToken.current += 1;
+    setHint(null);
+    setNotice(null);
+    seq.current += 1;
+    // An empty path makes the hero (and crates) jump straight back instead of walking.
+    setLastMove({ seq: seq.current, dir: 'down', path: [], from: state.player, facingLeft: lastMove?.facingLeft ?? false });
+    setState(previous);
+    resume();
+  };
+
   // Android back button: pauses mid-level, closes the pause menu or tip, and only leaves from end screens.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -285,31 +328,29 @@ function Game({ level }: { level: Level }) {
         resume();
         return true;
       }
+      if (overlay === 'stuck') {
+        undo();
+        return true;
+      }
       return false;
     });
     return () => sub.remove();
   });
 
-  const clock = useCallback(() => Date.now() - startedAt.current - pausedTotal.current, []);
-
-  const restart = () => {
-    if (endTimer.current) clearTimeout(endTimer.current);
-    if (noticeTimer.current) clearTimeout(noticeTimer.current);
-    setNotice(null);
-    if (coachTimer.current) clearTimeout(coachTimer.current);
-    setCoachShown(true);
-    setRun((n) => n + 1);
-    setState(createInitialState(level));
-    setLastMove(null);
-    setResult(null);
-    setHint(null);
-    hintToken.current += 1;
-    startedAt.current = Date.now();
-    pausedAt.current = null;
-    pausedTotal.current = 0;
-    hintsUsed.current = 0;
-    trackLevelStart(level.id);
-    setOverlay('none');
+  /**
+   * After the hero stops, checks in the background whether the portal can still be reached; if
+   * every way is proven blocked, the "Oops, stuck!" popup offers Undo. Never runs mid-animation.
+   */
+  const checkDeadEnd = (after: GameState, delay: number) => {
+    const token = ++deadEndToken.current;
+    setTimeout(async () => {
+      if (deadEndToken.current !== token) return;
+      const ok = await canStillWin(level, after, () => deadEndToken.current !== token);
+      if (ok !== false || deadEndToken.current !== token) return;
+      if (pausedAt.current === null) pausedAt.current = Date.now();
+      setOverlay((o) => (o === 'none' ? 'stuck' : o));
+      AccessibilityInfo.announceForAccessibility("Oops, stuck! The portal can't be reached from here. Undo or restart.");
+    }, delay);
   };
 
   /** Plays a swipe. Returns how long its animation runs, or null if nothing moved (or the level ended). */
@@ -336,6 +377,7 @@ function Game({ level }: { level: Level }) {
 
     setHint(null);
     hintToken.current += 1;
+    history.current.push(state);
     seq.current += 1;
     if (training && !coachDone) {
       setCoachShown(false);
@@ -376,7 +418,7 @@ function Game({ level }: { level: Level }) {
       const stars = rateMoves(level, res.state.moves);
       const outcome = completeLevel(level.id, stars, res.state.moves);
       trackLevelComplete(level.id, stars, res.state.moves, hintsUsed.current);
-      setResult({ stars, coinsEarned: outcome.coinsEarned, timeMs });
+      setResult({ stars, coinsEarned: outcome.coinsEarned, replayBonus: outcome.replayBonus, timeMs });
       const askReminders = !save.remindersAsked && save.settings.reminders;
       endTimer.current = setTimeout(() => {
         pause('complete');
@@ -388,7 +430,9 @@ function Game({ level }: { level: Level }) {
       }, reduceMotion ? 250 : pathDuration(res.path, level.mode) + PORTAL_ENTER_MS + 250);
     }
     if (res.state.status === 'won') return null;
-    return reduceMotion ? 0 : pathDuration(res.path, level.mode);
+    const animMs = reduceMotion ? 0 : pathDuration(res.path, level.mode);
+    checkDeadEnd(res.state, animMs + 250);
+    return animMs;
   };
 
   const onHoldRun = () => {
@@ -536,6 +580,7 @@ function Game({ level }: { level: Level }) {
           onHome={() => router.dismissTo('/')}
         />
       ) : null}
+      {overlay === 'stuck' ? <StuckOverlay skin={skin} onUndo={undo} onRestart={restart} /> : null}
       {overlay === 'complete' && result ? (
         <LevelCompleteOverlay
           level={level}
@@ -543,6 +588,7 @@ function Game({ level }: { level: Level }) {
           moves={state.moves}
           timeMs={result.timeMs}
           coinsEarned={result.coinsEarned}
+          replayBonus={result.replayBonus}
           skin={skin}
           hasNext={level.id < LEVEL_COUNT}
           onHome={() => router.dismissTo('/')}

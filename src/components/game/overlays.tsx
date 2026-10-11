@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { BubbleText } from '@/components/bubble-text';
 import { CandyButton } from '@/components/candy-button';
 import { Avatar } from '@/components/avatar';
-import { CoinIcon, FootprintsIcon, HomeIcon, LevelsIcon, LightbulbIcon, PlayIcon, RestartIcon, StarIcon, TrophyIcon } from '@/components/icons';
+import { BackIcon, CheckIcon, CoinIcon, FootprintsIcon, HomeIcon, LevelsIcon, LightbulbIcon, PlayIcon, RestartIcon, StarIcon, TrophyIcon } from '@/components/icons';
 import { Overlay, Panel } from '@/components/panel';
 import { RewardedAdButton } from '@/components/rewarded-ad-button';
 import { StarRow } from '@/components/star-row';
@@ -24,13 +24,13 @@ function Ribbon({ text, color = Palette.red }: { text: string; color?: string })
   );
 }
 
-function StatRow({ label, value, icon }: { label: string; value: string; icon?: ReactNode }) {
+function StatRow({ label, value, icon, small }: { label: string; value: string; icon?: ReactNode; small?: boolean }) {
   return (
     <View style={styles.stat}>
       <Text style={styles.statLabel}>{label}</Text>
       <View style={styles.statValueWrap}>
         {icon}
-        <Text style={styles.statValue}>{value}</Text>
+        <Text style={[styles.statValue, small && styles.statValueSmall]}>{value}</Text>
       </View>
     </View>
   );
@@ -70,6 +70,8 @@ type CompleteProps = {
   moves: number;
   timeMs: number;
   coinsEarned: number;
+  /** The coins are today's replay bonus (see REPLAY_BONUS in src/save/progress.ts). */
+  replayBonus: boolean;
   skin: Skin;
   hasNext: boolean;
   onHome: () => void;
@@ -77,7 +79,7 @@ type CompleteProps = {
   onNext: () => void;
 };
 
-export function LevelCompleteOverlay({ level, stars, moves, timeMs, coinsEarned, skin, hasNext, onHome, onReplay, onNext }: CompleteProps) {
+export function LevelCompleteOverlay({ level, stars, moves, timeMs, coinsEarned, replayBonus, skin, hasNext, onHome, onReplay, onNext }: CompleteProps) {
   const { reduceMotion, earnCoins } = useGame();
   const [doubled, setDoubled] = useState(false);
   return (
@@ -97,7 +99,21 @@ export function LevelCompleteOverlay({ level, stars, moves, timeMs, coinsEarned,
         <StatRow label="Time" value={formatTime(timeMs)} />
         <StatRow label="Moves" value={`${moves}`} />
         <StatRow label="Best is" value={`${level.par} moves`} />
-        <StatRow label="Coins" value={`+${doubled ? coinsEarned * 2 : coinsEarned}`} icon={<CoinIcon size={22} />} />
+        {coinsEarned > 0 ? (
+          <StatRow
+            label={replayBonus ? 'Replay bonus' : 'Coins'}
+            value={`+${doubled ? coinsEarned * 2 : coinsEarned}`}
+            icon={<CoinIcon size={22} />}
+          />
+        ) : (
+          // Nothing earned this time (today's replay bonus is used up). "+0" looked like a bug, so say why.
+          <StatRow
+            label="Coins"
+            value={stars === 3 ? 'More tomorrow!' : 'Get more stars!'}
+            icon={stars === 3 ? <CheckIcon size={20} color={Palette.green} /> : <StarIcon size={20} />}
+            small
+          />
+        )}
       </Panel>
       {coinsEarned > 0 && !doubled ? (
         <RewardedAdButton
@@ -174,6 +190,28 @@ export function PauseOverlay({ level, skin, starsGot, moves, onResume, onRestart
   );
 }
 
+/** No way to the portal is left (a crate is jammed, say). Friendly, never "you lose": undo or start again. */
+export function StuckOverlay({ skin, onUndo, onRestart }: { skin: Skin; onUndo: () => void; onRestart: () => void }) {
+  return (
+    <Overlay>
+      <Ribbon text="Oops, stuck!" color={Palette.orange} />
+      <Panel style={styles.panel}>
+        <View style={styles.introRow}>
+          <Avatar skin={skin} size={84} tilt={4} />
+          <View style={styles.stuckText}>
+            <Text style={[styles.message, styles.introText]}>{"The portal can't be reached from here."}</Text>
+            <Text style={styles.stuckTip}>Go back a step and try another way!</Text>
+          </View>
+        </View>
+      </Panel>
+      <View style={styles.actions}>
+        <RoundAction big color="purple" label="Undo" icon={<BackIcon size={40} />} onPress={onUndo} />
+        <RoundAction color="orange" label="Restart" icon={<RestartIcon size={34} />} onPress={onRestart} />
+      </View>
+    </Overlay>
+  );
+}
+
 export function IntroOverlay({ level, skin, onClose }: { level: Level; skin: Skin; onClose: () => void }) {
   return (
     <Overlay>
@@ -218,6 +256,7 @@ const styles = StyleSheet.create({
   statLabel: { fontFamily: Fonts.bold, fontSize: 18, color: Palette.inkSoft },
   statValueWrap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   statValue: { fontFamily: Fonts.heavy, fontSize: 20, color: Palette.ink },
+  statValueSmall: { fontSize: 16, color: Palette.inkSoft },
   buttons: { flexDirection: 'row', gap: 16, marginTop: 16, justifyContent: 'center' },
   actions: { flexDirection: 'row', gap: 22, marginTop: 18, justifyContent: 'center', alignItems: 'flex-end' },
   action: { alignItems: 'center', gap: 4 },
@@ -261,4 +300,6 @@ const styles = StyleSheet.create({
   message: { fontFamily: Fonts.bold, fontSize: 19, color: Palette.ink, textAlign: 'center', flexShrink: 1 },
   introRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   introText: { flex: 1, textAlign: 'left' },
+  stuckText: { flex: 1, gap: 4 },
+  stuckTip: { fontFamily: Fonts.bold, fontSize: 16, color: Palette.inkSoft },
 });

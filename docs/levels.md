@@ -36,3 +36,20 @@ The first three levels teach the controls with a coach hand on the board, until 
 | 3 | Swipe and hold to run fast | The hand swipes and stays down with a pulsing ring until the child does a hold-run, then "Super fast! 🚀" |
 
 The hand always points along the level's stored shortest route (the hint system). Level 3 starts with three steps in a straight line so holding pays off; keep a straight run near the start if you redesign it.
+
+## Stars and coins
+
+- Each level is rated 1 to 3 stars by moves used against its par (`rateMoves` in `src/game/engine.ts`). The best rating is kept.
+- Coins (`applyLevelResult` in `src/save/progress.ts`), in-game only, spent on skins:
+  - `COINS_PER_STAR` (10) for each **new** star, so a first 3-star finish pays 30.
+  - Replaying a finished level without beating its stars pays `REPLAY_BONUS` (5), **once per level per day** (local date), so level 1 can't be farmed for skins.
+  - Otherwise nothing; Level Complete then says "More tomorrow!" or "Get more stars!" instead of "+0".
+
+## Getting stuck
+
+Some moves can make a level impossible (a crate jammed against a wall, a crack broken behind you). There is no "you lose" screen for kids. Instead:
+
+- After each move, once the hero stops, `canStillWin` in `src/game/solver.ts` searches in the background (in small slices, cancelled by the next move) for any way to the portal.
+- It reports a dead end only when every reachable position was searched. If the search passes `DEAD_END_STATES` (20,000), it assumes the level can still be won, so it never shows a false "stuck".
+- A proven dead end shows **Oops, stuck!** with **Undo** (go back one move; Android Back does the same) and **Restart**. Undo is only offered here.
+- The hint button still says "Let's start again!" if asked from a dead end.
