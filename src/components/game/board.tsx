@@ -24,6 +24,7 @@ import {
   isStarCollected,
   spikesUpNext,
 } from '@/game/engine';
+import { wallKind } from '@/game/blocked';
 import type { Skin } from '@/game/skins';
 import {
   DIRECTIONS,
@@ -36,7 +37,7 @@ import {
   type Position,
 } from '@/game/types';
 
-import { BLOCK_RATIO, PAD_TILES, SPRITES, TILES } from './tile-images';
+import { BLOCK_RATIO, PAD_TILES, SPRITES, TILES, WALL_TILES } from './tile-images';
 
 /** Milliseconds per tile when walking / sliding. */
 export const STEP_MS = { walk: 130, gravity: 70 } as const;
@@ -76,11 +77,8 @@ const A11Y_ACTIONS = DIRECTIONS.map((d) => ({ name: d, label: `Move ${d}` }));
 function blockFor(level: Level, state: GameState, row: number, col: number, goalActive: boolean): ImageSourcePropType | null {
   const ch = level.grid[row][col];
   switch (ch) {
-    case '#': {
-      // Obstacles are only boulders, bushes and trees, so kids learn one look for "blocked".
-      const v = (row * 5 + col * 3) % 6;
-      return v < 3 ? TILES.wallRock : v < 5 ? TILES.wallBush : TILES.wallTree;
-    }
+    case '#':
+      return WALL_TILES[wallKind(row, col)];
     case '~':
       return null;
     case 'c':

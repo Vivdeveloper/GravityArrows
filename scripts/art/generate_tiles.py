@@ -1,7 +1,7 @@
 """Paints the comic-style board art (3D blocks, sprites, water, islands) as PNGs.
 
 Run:  python3 scripts/art/generate_tiles.py      (needs Pillow: pip install pillow)
-Writes board blocks to assets/images/tiles/ and sprites (star, key, crate, bee, lily) to
+Writes board blocks to assets/images/tiles/ and sprites and the door (star, key, door, crate, bee, lily) to
 assets/images/elements/.
 """
 import math
@@ -776,7 +776,7 @@ def main():
         rrect(d, (8, y - 9, 184, y + 9), 4, (92, 98, 115, 255), width=3)
     d.ellipse([s(76), s(70), s(116), s(110)], fill=(255, 200, 50, 255), outline=INK, width=s(4))
     d.rectangle([s(92), s(88), s(100), s(122)], fill=INK)
-    finish(img, 'door')
+    finish(img, 'door', ELEMENTS)
 
     for name, fn in (('star', sprite_star), ('key', sprite_key), ('crate', sprite_crate), ('bee', sprite_bee)):
         finish(fn(), name, ELEMENTS)

@@ -12,11 +12,12 @@ import { BubbleText } from '@/components/bubble-text';
 import { ComicButton, INK } from '@/components/comic-button';
 import { Board, pathDuration, type LastMove } from '@/components/game/board';
 import { createHoldRunner, MIN_SWIPE } from '@/components/game/hold-runner';
-import { BLOCK_RATIO, SCENERY } from '@/components/game/tile-images';
+import { BLOCK_RATIO, SCENERY, WALL_TILES } from '@/components/game/tile-images';
 import { IntroOverlay, LevelCompleteOverlay, PauseOverlay } from '@/components/game/overlays';
 import { ArrowIcon, FootprintsIcon, KeyIcon, LightbulbIcon, PauseIcon, RestartIcon, StarIcon, StopwatchIcon } from '@/components/icons';
 import { InkIcon } from '@/components/ink-icon';
 import { Fonts, MaxContentWidth, Palette } from '@/constants/theme';
+import { BLOCKED_TEXT, blockedReason, type BlockedReason } from '@/game/blocked';
 import { countBits, createInitialState, move, rateMoves } from '@/game/engine';
 import { getLevel, LEVEL_COUNT } from '@/game/levels';
 import { getSkin } from '@/game/skins';
@@ -65,7 +66,7 @@ function SwipeArea({
   onHoldRun,
   children,
 }: {
-  onSwipe: (dir: Direction) => number | null;
+  onSwipe: (dir: Direction, held?: boolean) => number | null;
   repeat: boolean;
   /** Called for each step made by keeping the finger down. */
   onHoldRun: () => void;
@@ -121,19 +122,45 @@ function LevelSign({ id, starsGot, starsTotal }: { id: number; starsGot: number;
 }
 
 /** Pops up when the hero reaches the portal before finding every star. Never blocks swiping. */
-function StarsNotice({ left, reduceMotion }: { left: number; reduceMotion: boolean }) {
+type NoticeInfo =
+  | { seq: number; kind: 'stars'; left: number }
+  | { seq: number; kind: 'blocked'; reason: BlockedReason; dir: Direction };
+
+/** Popup in the middle of the board: stars still missing at the portal, or why a move didn't work. */
+function Notice({ notice, reduceMotion }: { notice: NoticeInfo; reduceMotion: boolean }) {
+  let icon: ReactNode;
+  let title: string;
+  let tip: string;
+  if (notice.kind === 'stars') {
+    icon = <StarIcon size={30} />;
+    title = 'Collect all the stars first!';
+    tip = `${notice.left} ${notice.left === 1 ? 'star' : 'stars'} left, then the portal opens`;
+  } else {
+    const r = notice.reason;
+    // Show the very thing in the way (rock, bush, tree), so the words and the board match.
+    icon =
+      r === 'rock' || r === 'bush' || r === 'tree' ? (
+        <View style={styles.noticeTile}>
+          <ExpoImage source={WALL_TILES[r]} style={styles.noticeTileImage} contentFit="cover" />
+        </View>
+      ) : (
+        <View style={styles.noticeArrow}>
+          <ArrowIcon direction={notice.dir} size={26} />
+        </View>
+      );
+    ({ title, tip } = BLOCKED_TEXT[r]);
+  }
   return (
     <Animated.View
       pointerEvents="none"
-      style={styles.notice}
+      // "Something is in the way" sits at the top so it never hides the hero; the stars reminder stays centred.
+      style={[styles.notice, notice.kind === 'blocked' && styles.noticeTop]}
       entering={reduceMotion ? undefined : panelSlam}
       exiting={reduceMotion ? undefined : FadeOut.duration(200)}>
-      <StarIcon size={30} />
+      {icon}
       <View style={styles.noticeText}>
-        <Text style={styles.noticeTitle}>Collect all the stars first!</Text>
-        <Text style={styles.noticeSub}>
-          {left} {left === 1 ? 'star' : 'stars'} left, then the portal opens
-        </Text>
+        <Text style={styles.noticeTitle}>{title}</Text>
+        <Text style={styles.noticeSub}>{tip}</Text>
       </View>
     </Animated.View>
   );
@@ -185,7 +212,7 @@ function Game({ level }: { level: Level }) {
   const [result, setResult] = useState<Result | null>(null);
   const [hint, setHint] = useState<Hint>(null);
   /** "Collect all the stars first" popup; seq restarts its pop-in each time. */
-  const [notice, setNotice] = useState<{ seq: number; left: number } | null>(null);
+  const [notice, setNotice] = useState<NoticeInfo | null>(null);
   const [training] = useState<Training | null>(() => (save.levelStars[level.id] ? null : (TRAINING[level.id] ?? null)));
   /** Coach hand visible right now (hidden while moving, back after a short idle). */
   const [coachShown, setCoachShown] = useState(true);
@@ -277,11 +304,26 @@ function Game({ level }: { level: Level }) {
   };
 
   /** Plays a swipe. Returns how long its animation runs, or null if nothing moved (or the level ended). */
-  const onMove = (dir: Direction): number | null => {
+  const showNotice = (info: NoticeInfo, ms: number) => {
+    setNotice(info);
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setNotice(null), ms);
+  };
+
+  const onMove = (dir: Direction, held = false): number | null => {
     if (overlay !== 'none' || state.status !== 'playing') return null;
     const res = move(level, state, dir);
     playMoveFeedback(res.events, level.mode, save.settings);
-    if (!res.moved) return null;
+    if (!res.moved) {
+      // A fresh swipe that did nothing: say why. (Running into a wall at the end of a held run is normal.)
+      if (!held) {
+        const reason = blockedReason(level, state, dir);
+        seq.current += 1;
+        showNotice({ seq: seq.current, kind: 'blocked', reason, dir }, 1800);
+        AccessibilityInfo.announceForAccessibility(`${BLOCKED_TEXT[reason].title} ${BLOCKED_TEXT[reason].tip}`);
+      }
+      return null;
+    }
 
     setHint(null);
     hintToken.current += 1;
@@ -308,10 +350,8 @@ function Game({ level }: { level: Level }) {
 
     if (res.events.includes('portal-locked')) {
       const left = level.stars.length - countBits(res.state.starsCollected);
-      setNotice({ seq: seq.current, left });
+      showNotice({ seq: seq.current, kind: 'stars', left }, 2600);
       AccessibilityInfo.announceForAccessibility(`Collect all the stars first. ${left} left.`);
-      if (noticeTimer.current) clearTimeout(noticeTimer.current);
-      noticeTimer.current = setTimeout(() => setNotice(null), 2600);
     }
 
     if (res.state.status === 'won') {
@@ -440,7 +480,7 @@ function Game({ level }: { level: Level }) {
                 coach={coachDir ? { dir: coachDir, hold: training === 'hold' } : null}
               />
             ) : null}
-            {notice ? <StarsNotice key={notice.seq} left={notice.left} reduceMotion={reduceMotion} /> : null}
+            {notice ? <Notice key={notice.seq} notice={notice} reduceMotion={reduceMotion} /> : null}
           </View>
         </SwipeArea>
 
@@ -600,7 +640,19 @@ const styles = StyleSheet.create({
     zIndex: 20,
     elevation: 6,
   },
+  noticeTop: { top: 0 },
   noticeText: { flexShrink: 1 },
+  noticeTile: { width: 36, height: 36, borderRadius: 9, overflow: 'hidden', borderWidth: 2, borderColor: INK },
+  // The tile art is a block (top face + cliff); show just the top face.
+  noticeTileImage: { width: 32, height: 32 * BLOCK_RATIO },
+  noticeArrow: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Palette.red,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   noticeTitle: { fontFamily: Fonts.heavy, fontSize: 17, color: Palette.ink },
   noticeSub: { fontFamily: Fonts.bold, fontSize: 13, color: Palette.inkSoft },
   boardArea: {

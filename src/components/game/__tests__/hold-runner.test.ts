@@ -117,4 +117,14 @@ describe('swipe and hold to keep running', () => {
     expect(moves).toEqual(['up', 'right', 'right']);
     runner.release('right');
   });
+
+  it('marks steps made by holding, so a wall at the end of a run is not treated as a mistake', () => {
+    const runner = createHoldRunner();
+    const held: boolean[] = [];
+    runner.configure((_dir, isHeld) => (held.push(!!isHeld), 100), true);
+    runner.update(40, 0);
+    jest.advanceTimersByTime(HOLD_DELAY_MS);
+    expect(held).toEqual([false, true]);
+    runner.stop();
+  });
 });

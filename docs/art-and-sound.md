@@ -14,8 +14,8 @@ All generators need Python 3 with Pillow (`pip install pillow`), except the soun
 
 | Folder | What goes there | Used in |
 |---|---|---|
-| `assets/images/tiles/` | Board blocks: grass, walls, water, ice, crack, arrow pads, spikes, spring, portal, button, gate, door | `TILES` in `src/components/game/tile-images.ts` |
-| `assets/images/elements/` | Things that sit on the board: star, key, crate, bee, lily, lily pad | `SPRITES` in the same file |
+| `assets/images/tiles/` | Board blocks: grass, walls, water, ice, crack, arrow pads, spikes, spring, portal, button, gate | `TILES` in `src/components/game/tile-images.ts` |
+| `assets/images/elements/` | Things that sit on the board: star, key, door, crate, bee, lily, lily pad | `SPRITES` in the same file (the door is `TILES.door`) |
 | `assets/images/backgrounds/` | Full-screen backgrounds: gameplay (`scene_bg.jpg`) and home screen (`home-scene.jpg`) | `SCENERY` in the same file; `src/app/index.tsx` |
 | `assets/images/avatars/` | Skin portraits (generated, see Skins below) | `src/game/skins.ts` |
 

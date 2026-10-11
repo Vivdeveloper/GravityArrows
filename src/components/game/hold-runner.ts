@@ -15,10 +15,11 @@ const farEnough = (dx: number, dy: number) => Math.max(Math.abs(dx), Math.abs(dy
  * Turns a swipe (or a movement key) into moves: one move as soon as the swipe is recognised,
  * then (when repeat is on) more moves while the finger or key stays down, until it lifts or the
  * way is blocked.
- * `onSwipe` returns how long the move animates, or null when nothing moved.
+ * `onSwipe` returns how long the move animates, or null when nothing moved. Its `held` flag is
+ * true for steps made by keeping the finger or key down (running into a wall then is normal).
  */
 export function createHoldRunner() {
-  let onSwipe: (dir: Direction) => number | null = () => null;
+  let onSwipe: (dir: Direction, held?: boolean) => number | null = () => null;
   let repeat = false;
   let onHoldRun: () => void = () => {};
   let held: Direction | null = null;
@@ -33,7 +34,7 @@ export function createHoldRunner() {
   const scheduleNext = (dir: Direction, delay: number, busy: number) => {
     timer = setTimeout(() => {
       if (held !== dir) return;
-      const nextBusy = onSwipe(dir);
+      const nextBusy = onSwipe(dir, true);
       if (nextBusy === null) return stop(); // blocked or level over: stop running
       // This step happened only because the finger is still down: the player is running fast.
       onHoldRun();
@@ -48,7 +49,7 @@ export function createHoldRunner() {
 
   return {
     /** Called after every render so timers always use the latest game state. */
-    configure(next: (dir: Direction) => number | null, nextRepeat: boolean, nextOnHoldRun: () => void = () => {}) {
+    configure(next: (dir: Direction, held?: boolean) => number | null, nextRepeat: boolean, nextOnHoldRun: () => void = () => {}) {
       onSwipe = next;
       repeat = nextRepeat;
       onHoldRun = nextOnHoldRun;

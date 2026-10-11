@@ -29,10 +29,16 @@ export const TILES = {
   buttonDown: require('@/assets/images/tiles/button_down.png'),
   gateClosed: require('@/assets/images/tiles/gate_closed.png'),
   gateOpen: require('@/assets/images/tiles/gate_open.png'),
-  door: require('@/assets/images/tiles/door.png'),
+  door: require('@/assets/images/elements/door.png'),
   /** Seamless water texture (192×192, no cliff) so neighbouring water cells join into one lake. */
   water: require('@/assets/images/tiles/water.png'),
 } satisfies Record<string, ImageSourcePropType>;
+
+/** Obstacle art by kind (see wallKind in src/game/blocked.ts). */
+export const WALL_TILES = { rock: TILES.wallRock, bush: TILES.wallBush, tree: TILES.wallTree } satisfies Record<
+  string,
+  ImageSourcePropType
+>;
 
 export const SPRITES = {
   star: require('@/assets/images/elements/star.png'),
