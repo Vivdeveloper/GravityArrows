@@ -59,11 +59,18 @@ function subscribe(listener: Listener): () => void {
   return () => {};
 }
 
-/** Calls `listener` with `down = true` when a movement key is pressed and `false` when it's released. */
-export function useArrowKeys(listener: Listener) {
+/**
+ * Calls `listener` with `down = true` when a movement key is pressed and `false` when it's released.
+ * Each time `active` turns true (play resumes after a popup), the game takes keyboard focus back on
+ * Android, so a keyboard player can Tab to popup buttons and still move afterwards.
+ */
+export function useArrowKeys(listener: Listener, active = true) {
   const latest = useRef(listener);
   useEffect(() => {
     latest.current = listener;
   });
   useEffect(() => subscribe((dir, down) => latest.current(dir, down)), []);
+  useEffect(() => {
+    if (active) native?.start();
+  }, [active]);
 }

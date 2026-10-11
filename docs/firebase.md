@@ -38,7 +38,7 @@ In the Firebase console, also:
 Only the Play Store (production) build sends anything. `src/telemetry/firebase.ts`:
 
 - does nothing in Expo Go, on web or in tests;
-- in development builds and **preview (test) APKs** switches collection off natively (`setAnalyticsCollectionEnabled(false)`, `setCrashlyticsCollectionEnabled(false)`), so testers don't count as real players. Preview builds are recognised by `extra.appVariant`, set in `app.config.js` from `APP_VARIANT` in `eas.json`. A brand-new install may still send the automatic `first_open` before the app's code runs.
+- in development builds and **preview (test) APKs** switches collection off natively (`setAnalyticsCollectionEnabled(false)`, `setCrashlyticsCollectionEnabled(false)`), so testers don't count as real players. Preview builds are recognised by `extra.appVariant`, set in `app.config.js` from `APP_VARIANT` in `eas.json`. Firebase starts before the app's code, so a test build's very first launch may still send `first_open`/`session_start`; later launches send nothing. The setting is saved on the phone, so the production build always switches collection back on.
 
 In production builds Analytics also sends its automatic events (`first_open`, `session_start`, `user_engagement`), and the game sends:
 

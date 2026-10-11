@@ -333,6 +333,8 @@ function AnimatedCrate({
   useEffect(() => {
     const tx = crate.col * tile;
     const ty = crate.row * tile;
+    // Only a crate that actually moved slides and rocks (not every crate after an undo).
+    if (!snap && tx === x.value && ty === y.value) return;
     if (reduceMotion || snap) {
       cancelAnimation(wobble);
       wobble.set(0);
@@ -434,8 +436,12 @@ function AnimatedHero({
     flip.set(lastMove.facingLeft ? -1 : 1);
     const end = lastMove.path[lastMove.path.length - 1];
     if (reduceMotion || !end) {
+      // Undo (empty path) can come mid-move: stop the hop and lean too, not just the slide.
+      for (const v of [x, y, hop, lean]) cancelAnimation(v);
       x.set(state.player.col * tile);
       y.set(state.player.row * tile);
+      hop.set(0);
+      lean.set(0);
       return;
     }
     const step = stepMs(lastMove.path, mode);

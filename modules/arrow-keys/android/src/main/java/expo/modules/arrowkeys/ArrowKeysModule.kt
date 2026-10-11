@@ -34,12 +34,19 @@ class ArrowKeysModule : Module() {
     }
 
     Function("stop") {
-      // Forget the view even when no activity is around, so a closed screen is never kept alive.
-      val view = listener ?: return@Function null
-      listener = null
-      val remove = Runnable { (view.parent as? ViewGroup)?.removeView(view) }
+      // Runs on the UI thread, after any `start` still queued there, so a quick start-then-stop
+      // never leaves the view behind. Without an activity, the view is still forgotten.
+      val remove = Runnable {
+        listener?.let { view -> (view.parent as? ViewGroup)?.removeView(view) }
+        listener = null
+      }
       val activity = appContext.currentActivity
-      if (activity != null) activity.runOnUiThread(remove) else view.post(remove)
+      if (activity != null) {
+        activity.runOnUiThread(remove)
+      } else {
+        val view = listener
+        if (view != null) view.post(remove) else listener = null
+      }
       return@Function null
     }
   }

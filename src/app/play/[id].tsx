@@ -92,6 +92,8 @@ function Game({ level }: { level: Level }) {
   const deadEndToken = useRef(0);
   /** A dead end was found while another popup (like Pause) was open: show "stuck" when it closes. */
   const deadEndPending = useRef(false);
+  /** An undo-to-safety search is running. */
+  const undoing = useRef(false);
   /** The overlay as of the last render, for checks that finish later. */
   const overlayNow = useRef(overlay);
   const endTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -197,17 +199,27 @@ function Game({ level }: { level: Level }) {
    * steps back, so one step could still be stuck.)
    */
   const undoToSafety = async () => {
+    // A second tap (or Back) while still searching is ignored, so no history is skipped.
+    if (undoing.current) return;
+    undoing.current = true;
     const token = ++deadEndToken.current;
-    let target = history.current.pop();
-    while (target) {
-      const ok = await canStillWin(level, target, () => deadEndToken.current !== token);
-      if (ok === undefined) return; // the player did something else meanwhile
-      if (ok) break;
-      target = history.current.pop();
+    try {
+      // Look back without removing anything until a good position is found.
+      for (let i = history.current.length - 1; i >= 0; i--) {
+        const target = history.current[i];
+        const ok = await canStillWin(level, target, () => deadEndToken.current !== token);
+        if (ok === undefined) return; // the player did something else meanwhile
+        if (ok) {
+          history.current.length = i;
+          goBack(target);
+          resume();
+          return;
+        }
+      }
+      restart();
+    } finally {
+      undoing.current = false;
     }
-    if (!target) return restart();
-    goBack(target);
-    resume();
   };
 
   // Android back button: pauses mid-level, closes the pause menu or tip, and only leaves from end screens.
@@ -447,7 +459,7 @@ function Game({ level }: { level: Level }) {
           </View>
         ) : null}
 
-        <SwipeArea onSwipe={onMove} repeat={level.mode === 'walk'} onHoldRun={onHoldRun}>
+        <SwipeArea onSwipe={onMove} repeat={level.mode === 'walk'} onHoldRun={onHoldRun} active={overlay === 'none'}>
           <View style={styles.boardArea} onLayout={onLayout}>
             {tile > 0 ? (
               <Board

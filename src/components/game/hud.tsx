@@ -26,12 +26,15 @@ export function SwipeArea({
   onSwipe,
   repeat,
   onHoldRun,
+  active,
   children,
 }: {
   onSwipe: (dir: Direction, held?: boolean) => number | null;
   repeat: boolean;
   /** Called for each step made by keeping the finger down. */
   onHoldRun: () => void;
+  /** No popup is open: the keyboard belongs to the game (popups leave it to Tab and Enter). */
+  active: boolean;
   children: ReactNode;
 }) {
   const [runner] = useState(createHoldRunner);
@@ -39,7 +42,7 @@ export function SwipeArea({
     runner.configure(onSwipe, repeat, onHoldRun);
   });
   useEffect(() => runner.stop, [runner]);
-  useArrowKeys((dir, down) => (down ? runner.press(dir) : runner.release(dir)));
+  useArrowKeys((dir, down) => (down ? runner.press(dir) : runner.release(dir)), active);
 
   const swipe = Gesture.Pan()
     .runOnJS(true)

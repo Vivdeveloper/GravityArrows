@@ -32,17 +32,16 @@ function safely(call: () => unknown) {
 
 /**
  * Only real players count. Development builds and preview (test) APKs use the same Firebase
- * project, so they switch collection off natively, which also stops the automatic events
- * (first_open, session_start) and crash reports, and then send nothing themselves.
+ * project, so they switch collection off natively and send nothing themselves. Firebase starts
+ * before this code runs, so a test build's very first launch may still send first_open.
+ * The switch is saved on the phone, so a production build always switches it back on.
  */
 const collect = !__DEV__ && Constants.expoConfig?.extra?.appVariant !== 'preview';
 
 const analyticsModule = load<AnalyticsModule>('analytics');
 const crashlyticsModule = load<CrashlyticsModule>('crashlytics');
-if (!collect) {
-  if (analyticsModule) safely(() => analyticsModule.setAnalyticsCollectionEnabled(analyticsModule.getAnalytics(), false));
-  if (crashlyticsModule) safely(() => crashlyticsModule.setCrashlyticsCollectionEnabled(crashlyticsModule.getCrashlytics(), false));
-}
+if (analyticsModule) safely(() => analyticsModule.setAnalyticsCollectionEnabled(analyticsModule.getAnalytics(), collect));
+if (crashlyticsModule) safely(() => crashlyticsModule.setCrashlyticsCollectionEnabled(crashlyticsModule.getCrashlytics(), collect));
 const analytics = collect ? analyticsModule : null;
 const crashlytics = collect ? crashlyticsModule : null;
 

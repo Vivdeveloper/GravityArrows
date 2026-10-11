@@ -22,7 +22,7 @@ How it works:
 - Web previews listen to `keydown`/`keyup` on the window.
 - Expo Go doesn't contain the native module, so keyboard control is off there. Use a development or preview build to test it.
 - Keys only move the hero while the play screen is open and no overlay (pause, tips, level complete) is showing.
-- The listening view takes keyboard focus back if another view gets it (for example after Tab), and lets go of any held key when it loses focus or the app goes to the background, so the hero never keeps running by itself. Ctrl, Alt and Meta shortcuts are ignored.
+- Tab and Enter still work on popup buttons: when focus moves to a button the game lets it go, and takes keyboard focus back when play resumes (no popup open). A held key is released whenever focus or the app goes away, so the hero never keeps running by itself. Ctrl, Alt and Meta shortcuts are ignored.
 
 ## Undo
 

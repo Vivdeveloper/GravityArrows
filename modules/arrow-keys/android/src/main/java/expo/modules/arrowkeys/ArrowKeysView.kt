@@ -60,16 +60,14 @@ class ArrowKeysView(
 
   override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
     super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
-    if (!gainFocus) {
-      releaseAll()
-      // Another view took focus (e.g. Tab): take it back so the movement keys keep working.
-      post { if (isAttachedToWindow && !hasFocus()) requestFocus() }
-    }
+    // Another view took focus (e.g. Tab to a popup button): let it have it. The game asks for
+    // focus again when play resumes (`start` from JS).
+    if (!gainFocus) releaseAll()
   }
 
   override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
     super.onWindowFocusChanged(hasWindowFocus)
     // A dialog or another app came in front: the key-up may never arrive here.
-    if (!hasWindowFocus) releaseAll() else requestFocus()
+    if (!hasWindowFocus) releaseAll() else if (rootView.findFocus() == null) requestFocus()
   }
 }
