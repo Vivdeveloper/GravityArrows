@@ -106,9 +106,9 @@ export function Notice({ notice, reduceMotion }: { notice: NoticeInfo; reduceMot
     tip = 'Now go to the portal. Follow the gold arrow!';
   } else {
     const r = notice.reason;
-    // Show the very thing in the way (rock, bush, tree), so the words and the board match.
+    // Show the very thing in the way (rock or tree), so the words and the board match.
     icon =
-      r === 'rock' || r === 'bush' || r === 'tree' ? (
+      r === 'rock' || r === 'tree' ? (
         <View style={styles.noticeTile}>
           <ExpoImage source={WALL_TILES[r]} style={styles.noticeTileImage} contentFit="cover" />
         </View>

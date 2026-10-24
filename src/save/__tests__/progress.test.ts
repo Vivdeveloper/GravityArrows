@@ -5,13 +5,18 @@ import {
   addCoins,
   applyLevelResult,
   buySkin,
+  canBuySkin,
+  chestReady,
   COINS_PER_STAR,
   DEFAULT_SAVE,
+  openChest,
   REPLAY_BONUS,
   sanitizeSave,
   selectSkin,
   totalStars,
+  watchSkinVideo,
 } from '../progress';
+import { CHEST_COINS } from '@/ads/config';
 import { LEVEL_COUNT } from '@/game/levels';
 import { SKINS } from '@/game/skins';
 import { clearSave, loadSave, SAVE_KEY, writeSave } from '../storage';
@@ -151,6 +156,55 @@ describe('sanitizeSave', () => {
     expect(save.ownedSkins).toEqual(['leo', 'mia', 'kofi', 'zara', 'robo']);
     expect(save.selectedSkin).toBe('leo');
     expect(save.settings).toEqual({ sound: false, music: true, vibration: true, reducedMotion: false, reminders: true });
+  });
+});
+
+describe('daily treasure chest', () => {
+  it('opens once per local day', () => {
+    const opened = openChest(DEFAULT_SAVE, false, '2026-10-24');
+    expect(opened.coins).toBe(CHEST_COINS);
+    expect(chestReady(opened, '2026-10-24')).toBe(false);
+    expect(openChest(opened, true, '2026-10-24')).toBe(opened);
+    expect(chestReady(opened, '2026-10-25')).toBe(true);
+  });
+
+  it('pays double after a video', () => {
+    expect(openChest(DEFAULT_SAVE, true, '2026-10-24').coins).toBe(CHEST_COINS * 2);
+  });
+});
+
+describe('video-only skins', () => {
+  const skin = SKINS.find((s) => s.videos)!;
+
+  it('are never free or sold for coins', () => {
+    expect(DEFAULT_SAVE.ownedSkins).not.toContain(skin.id);
+    expect(canBuySkin({ ...DEFAULT_SAVE, coins: 99_999 }, skin.id)).toBe(false);
+    expect(buySkin({ ...DEFAULT_SAVE, coins: 99_999 }, skin.id)).toBeNull();
+  });
+
+  it('unlock and are worn after the last video', () => {
+    let save = DEFAULT_SAVE;
+    for (let i = 1; i < skin.videos!; i++) {
+      save = watchSkinVideo(save, skin.id);
+      expect(save.skinVideos[skin.id]).toBe(i);
+      expect(save.ownedSkins).not.toContain(skin.id);
+    }
+    save = watchSkinVideo(save, skin.id);
+    expect(save.ownedSkins).toContain(skin.id);
+    expect(save.selectedSkin).toBe(skin.id);
+    expect(save.skinVideos[skin.id]).toBeUndefined();
+    // More videos change nothing once it's owned.
+    expect(watchSkinVideo(save, skin.id)).toBe(save);
+  });
+
+  it('ignore coin skins', () => {
+    expect(watchSkinVideo(DEFAULT_SAVE, 'max')).toBe(DEFAULT_SAVE);
+  });
+
+  it('keep sane progress from storage', () => {
+    const clean = sanitizeSave({ ...DEFAULT_SAVE, skinVideos: { [skin.id]: 99, max: 2, nope: 1 }, chestDay: 'yesterday' });
+    expect(clean.skinVideos).toEqual({ [skin.id]: skin.videos! - 1 });
+    expect(clean.chestDay).toBeNull();
   });
 });
 

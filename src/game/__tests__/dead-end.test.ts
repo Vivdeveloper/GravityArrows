@@ -23,6 +23,28 @@ describe('noticing when a level can no longer be won', () => {
     expect(await canStillWin(level, pushed, () => false)).toBe(false);
   });
 
+  it('proves a crate jam on a big crate level (level 31), where a step-by-step search gives up', async () => {
+    // A player's game: the last star (row 4, col 0) sits between water, and the crate in front of
+    // it can never move again (crates can't enter star tiles, and water is above and below it).
+    const level = getLevel(31)!;
+    const start = createInitialState(level);
+    const at = (row: number, col: number) => level.stars.findIndex((s) => s.row === row && s.col === col);
+    const state = {
+      ...start,
+      player: { row: 4, col: 3 },
+      crates: [
+        { ...start.crates[0], row: 1, col: 1 },
+        { ...start.crates[1], row: 4, col: 1 },
+        { ...start.crates[2], row: 5, col: 5 },
+      ],
+      starsCollected: (1 << at(0, 7)) | (1 << at(4, 7)),
+      moves: 59,
+    };
+    expect(await canStillWin(level, state, () => false)).toBe(false);
+    // From the start the same level is fine.
+    expect(await canStillWin(level, start, () => false)).toBe(true);
+  }, 20_000);
+
   it('stops early when the player moves on (cancelled)', async () => {
     // Many stars make a big search (more than one slice), so it pauses and can be cancelled.
     const level = make(['S*.*.*.', '.*.*.*.', '*.*.*.*', '.*.*.*.', '.......', '#######', '.....#G'], 902);

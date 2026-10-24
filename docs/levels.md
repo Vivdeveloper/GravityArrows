@@ -54,6 +54,7 @@ In gravity levels, everything falls when the player swipes. Bees fly after that 
 Some moves can make a level impossible (a crate jammed against a wall, a crack broken behind you). There is no "you lose" screen for kids. Instead:
 
 - After each move, once the hero stops, `canStillWin` in `src/game/solver.ts` searches in the background (in small slices, cancelled by the next move) for any way to the portal.
+- On walk levels without bees or spikes it searches crate pushes, not single steps: every spot the hero can walk to freely counts as one position (like Sokoban solvers). That keeps crate jams on 8×8 boards small enough to prove; a step-by-step search ran out of budget and missed them.
 - It reports a dead end only when every reachable position was searched. If the search passes `DEAD_END_STATES` (20,000), it assumes the level can still be won, so it never shows a false "stuck". On such a big level (about 30 of them), later checks use a smaller budget (`DEAD_END_STATES_BIG`, 3,000) to save battery; a jam usually leaves few reachable positions, so it is still caught.
 - A proven dead end shows **Oops, stuck!** with **Undo** and **Restart** (Android Back = Undo). This Undo goes back as many moves as needed to a position that can still be won: after a fast run the jam can be a few steps back. If it's found while the pause menu is open, it shows when the menu closes.
 - The purple **Undo** button at the top right (where Restart used to be) goes back one move any time. Restart is in the pause menu, so one tap can't wipe a child's progress.

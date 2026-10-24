@@ -1,12 +1,14 @@
-"""Paints the comic-style board art (3D blocks, sprites, water, islands) as PNGs.
+"""Paints the comic-style board art (3D blocks, sprites, islands) as PNGs.
 
-Run:  python3 scripts/art/generate_tiles.py      (needs Pillow: pip install pillow)
-Writes board blocks to assets/images/tiles/ and sprites and the door (star, key, door, crate, bee, lily) to
-assets/images/elements/.
+Run:  python3 scripts/art/generate_tiles.py        (needs Pillow: pip install pillow)
+      python3 scripts/art/generate_tiles.py water  (only the water caustics and rock)
+Writes board blocks to assets/images/tiles/ and sprites and the door (star, key, door, crate, bee, lily, water rock)
+to assets/images/elements/.
 """
 import math
 import os
 import random
+import sys
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
@@ -338,7 +340,7 @@ def ellipse_mask(size, box):
 
 
 def blobs_mask(size, blobs):
-    """Union of ellipses given as (cx, cy, rx, ry) — a bush or tree crown."""
+    """Union of ellipses given as (cx, cy, rx, ry) — a tree crown."""
     m = Image.new('L', size, 0)
     d = ImageDraw.Draw(m)
     for cx, cy, rx, ry in blobs:
@@ -457,7 +459,7 @@ def boulder(img, cx, cy, r, seed):
 
 
 def leafy(img, blobs, cx, cy, r, seed, inner_arcs=True):
-    """A comic leaf mass (bush or tree crown): flat green, hard shadow band, halftone, inner clump lines."""
+    """A comic leaf mass (a tree crown): flat green, hard shadow band, halftone, inner clump lines."""
     base, light, dark = (98, 192, 62, 255), (160, 232, 104, 255), (54, 136, 44, 255)
     mask = blobs_mask(img.size, blobs)
     fill_mask(img, mask, base)
@@ -482,21 +484,6 @@ def leafy(img, blobs, cx, cy, r, seed, inner_arcs=True):
         x, y = bx - rx * 0.4 + rnd.uniform(-2, 2), by - ry * 0.45
         d.line([(s(x), s(y + 6)), (s(x + 6), s(y)), (s(x + 14), s(y - 3))], fill=SHINE, width=s(4), joint='curve')
     return mask
-
-
-def bush(img, cx, cy, r, seed):
-    ground_shadow(img, cx + 5, cy + r * 0.66, r * 1.08, r * 0.28)
-    blobs = [(cx, cy - r * 0.32, r * 0.5, r * 0.46),
-             (cx - r * 0.58, cy + r * 0.08, r * 0.5, r * 0.46), (cx + r * 0.58, cy + r * 0.08, r * 0.5, r * 0.46),
-             (cx, cy + r * 0.24, r * 0.62, r * 0.48)]
-    leafy(img, blobs, cx, cy, r, seed)
-    d = ImageDraw.Draw(img)
-    rnd = random.Random(seed)
-    for x, y in ((cx - r * 0.55, cy + r * 0.05), (cx + r * 0.1, cy - r * 0.35), (cx + r * 0.6, cy + r * 0.12),
-                 (cx - r * 0.12, cy + r * 0.38), (cx + r * 0.35, cy + r * 0.42)):
-        x, y = x + rnd.uniform(-3, 3), y + rnd.uniform(-3, 3)
-        d.ellipse([s(x - 6.5), s(y - 6.5), s(x + 6.5), s(y + 6.5)], fill=(232, 52, 64, 255), outline=INK, width=s(2.2))
-        d.ellipse([s(x - 3.5), s(y - 4), s(x - 0.8), s(y - 1.4)], fill=SHINE)
 
 
 def tree(img, cx, cy, r, seed):
@@ -524,40 +511,55 @@ def tree(img, cx, cy, r, seed):
 
 # ---------------------------------------------------------------- water and lily pads
 
-WATER = (52, 150, 226, 255)
-WATER_DEEP = (34, 122, 204, 255)
-WATER_LIGHT = (128, 204, 250, 255)
+# Water is drawn and animated in code (src/components/game/water.tsx); only its caustics and the rock are painted here.
+DASH_PALE = (178, 228, 255, 255)
 
 
-def water_tile():
-    """A seamless comic water texture: adjacent water cells join up into one lake."""
-    img = Image.new('RGBA', (s(W), s(W)), WATER)
+def sprite_water_rock():
+    """A small flat grey rock poking out of the water, inked like boulder, with white ripple rings."""
+    img = canvas(W, W)
     d = ImageDraw.Draw(img)
-    rnd = random.Random(21)
-
-    def wrapped(fn):
-        for dx in (-W, 0, W):
-            for dy in (-W, 0, W):
-                fn(dx, dy)
-
-    for _ in range(5):
-        x, y, rx = rnd.uniform(0, W), rnd.uniform(0, W), rnd.uniform(26, 44)
-        wrapped(lambda dx, dy: d.ellipse([s(x + dx - rx), s(y + dy - rx * 0.45), s(x + dx + rx), s(y + dy + rx * 0.45)], fill=WATER_DEEP))
-    deep = img.split()[0].point(lambda v: 255 if v < 44 else 0)
-    halftone(img, deep, (26, 104, 184, 255), spacing=8, r=1.6)
+    cx, wl = 96, 112          # rock centre x and waterline y (content centred in the box)
+    # ripple rings (behind the rock); the outer one is broken into dashes
+    d.ellipse([s(cx - 78), s(wl + 2 - 20), s(cx + 78), s(wl + 2 + 20)], outline=SHINE, width=s(6))
+    for a0, a1 in ((-8, 52), (70, 112), (128, 188), (206, 250), (290, 334)):
+        d.arc([s(cx - 90), s(wl + 4 - 27), s(cx + 90), s(wl + 4 + 27)], a0, a1, fill=DASH_PALE, width=s(5))
+    # deep-water shadow right under the rock
+    d.ellipse([s(cx - 58), s(wl - 8), s(cx + 62), s(wl + 18)], fill=(16, 84, 166, 255))
+    # rock body: a low bumpy dome cut flat by the waterline
+    rnd = random.Random(5)
+    pts = [(cx - 64, wl)]
+    for k in range(1, 10):
+        a = math.pi + k / 10 * math.pi
+        rr = rnd.uniform(0.9, 1.06)
+        pts.append((cx + math.cos(a) * 64 * rr, wl + math.sin(a) * 52 * rr))
+    pts.append((cx + 64, wl))
+    poly = [(s(x), s(y)) for x, y in pts]
+    mask = Image.new('L', img.size, 0)
+    ImageDraw.Draw(mask).polygon(poly, fill=255)
+    fill_mask(img, mask, (156, 164, 180, 255))
+    dark = Image.new('L', img.size, 0)
+    ImageDraw.Draw(dark).polygon([(s(cx + 4), s(wl - 50)), (s(cx + 70), s(wl - 24)), (s(cx + 70), s(wl + 10)),
+                                  (s(cx - 70), s(wl + 10)), (s(cx - 70), s(wl - 2)), (s(cx + 16), s(wl - 14))], fill=255)
+    dark = ImageChops.multiply(dark, mask)
+    fill_mask(img, dark, (104, 112, 130, 255))
+    halftone(img, dark, (84, 90, 108, 255), spacing=8, r=2)
+    clipped(img, mask, lambda dd: dd.polygon([(s(cx - 50), s(wl - 14)), (s(cx - 22), s(wl - 40)),
+                                                (s(cx + 2), s(wl - 30)), (s(cx - 26), s(wl - 8))], fill=(206, 214, 228, 255)))
     d = ImageDraw.Draw(img)
-    # ripple marks: little double waves
-    for x, y in ((30, 34), (122, 22), (78, 92), (160, 118), (24, 150), (104, 166)):
-        x, y = x + rnd.uniform(-6, 6), y + rnd.uniform(-6, 6)
-        for k, (w, col) in enumerate(((34, WATER_LIGHT), (20, (230, 248, 255, 255)))):
-            wrapped(lambda dx, dy, w=w, col=col, k=k: d.arc(
-                [s(x + dx - w / 2 + k * 6), s(y + dy + k * 8 - w * 0.22), s(x + dx + w / 2 + k * 6), s(y + dy + k * 8 + w * 0.22)],
-                200, 340, fill=col, width=s(4.5)))
-    # sparkles
-    for x, y in ((150, 60), (56, 124)):
-        for (ax, ay) in ((0, 7), (7, 0)):
-            d.line([(s(x - ax), s(y - ay)), (s(x + ax), s(y + ay))], fill=SHINE, width=s(3))
-    finish(img, 'water')
+    d.line([(s(cx + 4), s(wl - 40)), (s(cx + 16), s(wl - 14)), (s(cx - 40), s(wl - 3))], fill=INK, width=s(4.5), joint='curve')
+    ink_outline(img, mask, width=8)
+    d = ImageDraw.Draw(img)
+    shine(d, [(cx - 40, wl - 16), (cx - 32, wl - 28), (cx - 18, wl - 38)], width=6)
+    # a wavy white wash where the rock meets the water (hides the rock's foot), curling at both ends
+    wash = [(cx - 70 + 140 * i / 24, wl + 2 + 2.2 * math.sin(i / 24 * math.tau * 2.5)) for i in range(25)]
+    d.line([(s(x), s(y)) for x, y in wash], fill=SHINE, width=s(9), joint='curve')
+    for x, y in (wash[0], wash[-1]):
+        d.ellipse([s(x - 4.5), s(y - 4.5), s(x + 4.5), s(y + 4.5)], fill=SHINE)
+    for sx in (-1, 1):
+        x = cx + sx * 80
+        d.arc([s(x - 10), s(wl - 14), s(x + 10), s(wl + 2)], 200 if sx < 0 else 270, 270 if sx < 0 else 340, fill=SHINE, width=s(5))
+    return img
 
 
 def sprite_lily(flower=True):
@@ -661,13 +663,63 @@ def scene_background():
     img.convert('RGB').save(os.path.join(BACKGROUNDS, 'scene_bg.jpg'), quality=86, optimize=True, progressive=True)
 
 
+def water_caustics():
+    """The shimmering light net on the bottom of shallow water (caustics), white on transparent.
+
+    Worley noise (distance to the nearest minus second-nearest jittered point) gives the bright
+    cell edges; the points and the warp wrap around, so the pattern tiles seamlessly. Saved as a
+    3x3 sheet of the 192 px pattern, so the board can scroll one image a whole period at a time.
+    """
+    n, grid, size = 2, 5, W * 2          # 2x supersampled, 5x5 jittered cells
+    rnd = random.Random(42)
+    pts = [[(i + rnd.uniform(0.15, 0.85), j + rnd.uniform(0.15, 0.85)) for j in range(grid)] for i in range(grid)]
+    tile = Image.new('L', (size, size), 0)
+    px = tile.load()
+    for y in range(size):
+        for x in range(size):
+            u, v = x / size, y / size
+            # a gentle periodic warp so the cells look like wobbly light, not polygons
+            wu = (u + 0.035 * math.sin(math.tau * (2 * v + 0.3)) + 0.02 * math.sin(math.tau * 3 * (u + v))) * grid
+            wv = (v + 0.035 * math.sin(math.tau * (2 * u + 0.7)) + 0.02 * math.cos(math.tau * 3 * (u - v))) * grid
+            fu, fv = math.floor(wu), math.floor(wv)
+            ci, cj = fu % grid, fv % grid
+            f1 = f2 = 9.0
+            for di in (-1, 0, 1):
+                for dj in (-1, 0, 1):
+                    i, j = ci + di, cj + dj
+                    ox, oy = pts[i % grid][j % grid]
+                    # position of the point in the same wrapped frame as (wu, wv)
+                    gx = ox + (i - i % grid) + (fu // grid) * grid
+                    gy = oy + (j - j % grid) + (fv // grid) * grid
+                    d = math.hypot(gx - wu, gy - wv)
+                    if d < f1:
+                        f1, f2 = d, f1
+                    elif d < f2:
+                        f2 = d
+            edge = f2 - f1
+            k = max(0.0, 1 - edge / 0.22)
+            px[x, y] = int(255 * min(1.0, k ** 2.2 * 1.15))
+    tile = tile.filter(ImageFilter.GaussianBlur(1.2)).resize((W, W), Image.LANCZOS)
+    sheet = Image.new('RGBA', (W * 3, W * 3), (255, 255, 255, 0))
+    white = Image.new('RGBA', (W, W), (255, 255, 255, 255))
+    for i in range(3):
+        for j in range(3):
+            sheet.paste(white, (i * W, j * W), tile)
+    sheet.save(os.path.join(OUT, 'water_caustics.png'), optimize=True)
+
+
+def water():
+    water_caustics()
+    finish(sprite_water_rock(), 'water_rock', ELEMENTS)
+
+
 def main():
     for folder in (OUT, ELEMENTS):
         os.makedirs(folder, exist_ok=True)
     SAND, SAND2 = (243, 220, 168, 255), (236, 210, 154, 255)
     DIRT, STONE = (166, 106, 56, 255), (110, 118, 132, 255)
 
-    # Floors are all grass and walls are rocks, bushes and trees (drawn further down), so kids see one look for each.
+    # Floors are all grass and walls are rocks and trees (drawn further down), so kids see one look for each.
 
     # Ice: pale frosty block (its side is near-white so it never looks like water), shine streaks and sparkles.
     img = block((206, 240, 255, 255), (178, 222, 246, 255), 'ice', seed=6, texture='plain')
@@ -783,16 +835,15 @@ def main():
 
     for i in range(3):
         finish(grass_block(20 + i, flowers=i != 1), f'grass_{i}')
-    for i, kind in enumerate(('rock', 'bush', 'tree')):
-        img = grass_block(30 + i, flowers=False)
+    # No bushes: green on green was too easy to miss.
+    for seed, kind in ((30, 'rock'), (32, 'tree')):
+        img = grass_block(seed, flowers=False)
         if kind == 'rock':
-            boulder(img, 96, 96, 60, 30 + i)
-        elif kind == 'bush':
-            bush(img, 96, 100, 66, 30 + i)
+            boulder(img, 96, 96, 60, seed)
         else:
-            tree(img, 96, 74, 64, 30 + i)
+            tree(img, 96, 74, 64, seed)
         finish(img, f'wall_{kind}')
-    water_tile()
+    water()
     finish(sprite_lily(), 'lily', ELEMENTS)
     finish(sprite_lily(flower=False), 'lily_pad', ELEMENTS)
     # The gameplay background (assets/images/backgrounds/scene_bg.jpg) is hand-made art from
@@ -801,4 +852,7 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    if sys.argv[1:] == ['water']:
+        water()
+    else:
+        main()

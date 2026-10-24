@@ -4,13 +4,15 @@ import { Image as ExpoImage } from 'expo-image';
 import { AccessibilityInfo, BackHandler, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { FREE_HINTS, HINTS_PER_VIDEO } from '@/ads/config';
+import { rewardedAdsAvailable } from '@/ads/rewarded';
 import { playMoveFeedback } from '@/audio/feedback';
 import { BubbleText } from '@/components/bubble-text';
 import { ComicButton, INK } from '@/components/comic-button';
 import { Board, pathDuration, PORTAL_ENTER_MS, type LastMove } from '@/components/game/board';
 import { LevelSign, Notice, type NoticeInfo, StatsPanel, SwipeArea } from '@/components/game/hud';
 import { BLOCK_RATIO, SCENERY } from '@/components/game/tile-images';
-import { IntroOverlay, LevelCompleteOverlay, PauseOverlay, StuckOverlay } from '@/components/game/overlays';
+import { IntroOverlay, LevelCompleteOverlay, MoreHintsOverlay, PauseOverlay, StuckOverlay } from '@/components/game/overlays';
 import { ArrowIcon, BackIcon, KeyIcon, LightbulbIcon, PauseIcon } from '@/components/icons';
 import { InkIcon } from '@/components/ink-icon';
 import { Fonts, MaxContentWidth, Palette } from '@/constants/theme';
@@ -34,7 +36,7 @@ export default function PlayScreen() {
   return <Game key={level.id} level={level} />;
 }
 
-type Overlay = 'none' | 'intro' | 'pause' | 'complete' | 'stuck';
+type Overlay = 'none' | 'intro' | 'pause' | 'complete' | 'stuck' | 'hints';
 /**
  * A hint direction, 'thinking' while a long search runs, 'stuck' when no way to win is left, or
  * 'unsure' when the level is too big to work out from here (it may well still be winnable).
@@ -66,6 +68,12 @@ function Game({ level }: { level: Level }) {
   );
   const [result, setResult] = useState<Result | null>(null);
   const [hint, setHint] = useState<Hint>(null);
+  /**
+   * Hints left on this level visit (restarting doesn't refill them). Only counted while ads are on:
+   * with ads off there is no way to get more, so hints stay unlimited. See docs/ads.md.
+   */
+  const hintsLimited = rewardedAdsAvailable();
+  const [hintsLeft, setHintsLeft] = useState(FREE_HINTS);
   /** "Collect all the stars first" popup; seq restarts its pop-in each time. */
   const [notice, setNotice] = useState<NoticeInfo | null>(null);
   const [training] = useState<Training | null>(() => (save.levelStars[level.id] ? null : (TRAINING[level.id] ?? null)));
@@ -242,6 +250,10 @@ function Game({ level }: { level: Level }) {
         undoToSafety();
         return true;
       }
+      if (overlay === 'hints') {
+        resume();
+        return true;
+      }
       return false;
     });
     return () => sub.remove();
@@ -363,6 +375,12 @@ function Game({ level }: { level: Level }) {
 
   const askHint = async () => {
     if (overlay !== 'none' || state.status !== 'playing' || hint === 'thinking') return;
+    // The arrow for this position is already showing: tapping again never costs another hint.
+    if (hint && hint !== 'stuck' && hint !== 'unsure') return;
+    if (hintsLimited && hintsLeft <= 0) {
+      pause('hints');
+      return;
+    }
     const token = ++hintToken.current;
     // Only say "thinking" if the answer isn't instant (it almost always is).
     const slow = setTimeout(() => {
@@ -373,6 +391,8 @@ function Game({ level }: { level: Level }) {
     if (found === undefined || hintToken.current !== token) return;
     const next = found === null ? 'stuck' : found === 'unknown' ? 'unsure' : found;
     setHint(next);
+    // Only a real arrow uses up a hint, not "try another way" or "start again".
+    if (hintsLimited && next !== 'stuck' && next !== 'unsure') setHintsLeft((n) => n - 1);
     hintsUsed.current += 1;
     trackHint(level.id, next === 'stuck');
     AccessibilityInfo.announceForAccessibility(
@@ -484,9 +504,23 @@ function Game({ level }: { level: Level }) {
               {helpText}
             </BubbleText>
           </View>
-          <ComicButton face="#FFD21F" edge="#D9A400" radius={28} depth={5} accessibilityLabel="Hint" onPress={askHint} faceStyle={styles.round}>
-            <InkIcon render={(c) => <LightbulbIcon size={28} color={c} />} />
-          </ComicButton>
+          <View>
+            <ComicButton
+              face="#FFD21F"
+              edge="#D9A400"
+              radius={28}
+              depth={5}
+              accessibilityLabel={!hintsLimited ? 'Hint' : hintsLeft > 0 ? `Hint, ${hintsLeft} left` : 'Hint, watch a video for more'}
+              onPress={askHint}
+              faceStyle={styles.round}>
+              <InkIcon render={(c) => <LightbulbIcon size={28} color={c} />} />
+            </ComicButton>
+            {hintsLimited ? (
+              <View style={[styles.hintBadge, hintsLeft <= 0 && styles.hintBadgeAd]} pointerEvents="none">
+                <Text style={styles.hintBadgeText}>{hintsLeft > 0 ? hintsLeft : 'AD'}</Text>
+              </View>
+            ) : null}
+          </View>
         </View>
       </SafeAreaView>
 
@@ -509,10 +543,20 @@ function Game({ level }: { level: Level }) {
           onResume={resume}
           onRestart={restart}
           onLevels={() => router.dismissTo('/levels')}
-          onHome={() => router.dismissTo('/')}
         />
       ) : null}
       {overlay === 'stuck' ? <StuckOverlay skin={skin} onUndo={undoToSafety} onRestart={restart} /> : null}
+      {overlay === 'hints' ? (
+        <MoreHintsOverlay
+          skin={skin}
+          onReward={() => {
+            setHintsLeft((n) => n + HINTS_PER_VIDEO);
+            // Never close a different popup (say, a dead end found meanwhile).
+            if (overlayNow.current === 'hints') resume();
+          }}
+          onClose={resume}
+        />
+      ) : null}
       {overlay === 'complete' && result ? (
         <LevelCompleteOverlay
           level={level}
@@ -523,7 +567,7 @@ function Game({ level }: { level: Level }) {
           replayBonus={result.replayBonus}
           skin={skin}
           hasNext={level.id < LEVEL_COUNT}
-          onHome={() => router.dismissTo('/')}
+          onLevels={() => router.dismissTo('/levels')}
           onReplay={restart}
           onNext={() => router.replace({ pathname: '/play/[id]', params: { id: String(level.id + 1) } })}
         />
@@ -578,4 +622,20 @@ const styles = StyleSheet.create({
   },
   hint: { paddingBottom: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 },
   hintText: { flexShrink: 1 },
+  hintBadge: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    minWidth: 24,
+    height: 24,
+    borderRadius: 12,
+    paddingHorizontal: 5,
+    backgroundColor: Palette.blue,
+    borderWidth: 2.5,
+    borderColor: INK,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hintBadgeAd: { backgroundColor: Palette.purple },
+  hintBadgeText: { fontFamily: Fonts.heavy, fontSize: 12, color: Palette.white },
 });

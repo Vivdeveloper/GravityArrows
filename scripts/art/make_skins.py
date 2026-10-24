@@ -5,6 +5,7 @@ Reads assets/images/avatars/{leo,mia,max,dino,kitty,robo}.jpg, writes the varian
 """
 import colorsys
 import os
+import sys
 
 from PIL import Image, ImageFilter
 
@@ -144,20 +145,27 @@ VARIANTS = [
     ('dino', 'dino_red', dict(outfit_hue=0)),
     ('dino', 'dino_pink', dict(outfit_hue=325)),
     ('dino', 'dino_orange', dict(outfit_hue=28)),
+    ('dino', 'dino_gold', dict(outfit_hue=46, outfit_val=1.35)),  # video-only
     # Kitty family
     ('kitty', 'kitty_pink', dict(outfit_hue=330)),
     ('kitty', 'kitty_blue', dict(outfit_hue=205)),
     ('kitty', 'kitty_mint', dict(outfit_hue=150)),
+    ('kitty', 'kitty_star', dict(outfit_hue=272)),     # video-only
     # Robo family
     ('robo', 'robo_red', dict(outfit_hue=0)),
     ('robo', 'robo_blue', dict(outfit_hue=210)),
     ('robo', 'robo_green', dict(outfit_hue=125)),
     ('robo', 'robo_pink', dict(outfit_hue=320)),
     ('robo', 'robo_silver', dict(outfit_sat=0.08, outfit_val=1.05)),
+    ('robo', 'robo_teal', dict(outfit_hue=176)),       # video-only
 ]
 
 
 if __name__ == '__main__':
+    # Names on the command line remake only those skins: python3 scripts/art/make_skins.py kofi zara
+    only = set(sys.argv[1:])
     for base, out, kw in VARIANTS:
+        if only and out not in only:
+            continue
         recolor(base, out, **kw)
         print('wrote', out)

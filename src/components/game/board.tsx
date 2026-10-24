@@ -40,6 +40,7 @@ import {
 } from '@/game/types';
 
 import { BLOCK_RATIO, PAD_TILES, SPRITES, TILES, WALL_TILES } from './tile-images';
+import { Water } from './water';
 
 /** Milliseconds per tile when walking / sliding. */
 export const STEP_MS = { walk: 130, gravity: 70 } as const;
@@ -124,6 +125,9 @@ type TerrainProps = {
   spikesUp: boolean;
 };
 
+/** Door art (192×276) drawn at this fraction of a tile wide. */
+const DOOR_SCALE = 0.7;
+
 /** Tiles whose look changes during play: gates, buttons, spikes and the portal. */
 const SWAPPING = new Set(['X', 'x', 'b', '!', 'G']);
 /** Tile art → its name, for stable keys (image sources aren't plain values on every platform). */
@@ -132,56 +136,8 @@ const TILE_NAME = new Map<ImageSourcePropType, string>(Object.entries(TILES).map
 const Terrain = memo(function Terrain({ level, tile, reduceMotion, goalActive, cracksBroken, doorsOpened, gatesFlipped, spikesUp }: TerrainProps) {
   const state = { cracksBroken, doorsOpened, gatesFlipped, moves: spikesUp ? 2 : 0 } as GameState;
   const h = tile * BLOCK_RATIO;
-  const cells: ReactNode[] = [];
   // Water goes underneath everything, so the cliff sides of the blocks above hang over the lake.
-  const isWater = (row: number, col: number) => level.grid[row]?.[col] === '~';
-  level.grid.forEach((line, row) => {
-    for (let col = 0; col < line.length; col++) {
-      if (!isWater(row, col)) continue;
-      // Neighbouring water cells join into one lake: ink and round only the lake's outer edges.
-      const up = isWater(row - 1, col);
-      const down = isWater(row + 1, col);
-      const left = isWater(row, col - 1);
-      const right = isWater(row, col + 1);
-      const r = tile * 0.2;
-      cells.push(
-        <View
-          key={`water-${row}-${col}`}
-          style={[
-            styles.water,
-            {
-              left: col * tile,
-              top: row * tile,
-              width: tile,
-              height: tile,
-              borderTopWidth: up ? 0 : 3,
-              borderBottomWidth: down ? 0 : 3,
-              borderLeftWidth: left ? 0 : 3,
-              borderRightWidth: right ? 0 : 3,
-              borderTopLeftRadius: up || left ? 0 : r,
-              borderTopRightRadius: up || right ? 0 : r,
-              borderBottomLeftRadius: down || left ? 0 : r,
-              borderBottomRightRadius: down || right ? 0 : r,
-            },
-          ]}>
-          {/* Offset by the border so the texture lines up seamlessly with the next cell. */}
-          <Image source={TILES.water} style={{ position: 'absolute', left: left ? 0 : -3, top: up ? 0 : -3, width: tile, height: tile }} fadeDuration={0} />
-        </View>,
-      );
-      // A lily pad on some cells, sitting low so the cliff above never hides it.
-      const v = (row * 7 + col * 3) % 5;
-      if (v === 0 || v === 2) {
-        cells.push(
-          <Image
-            key={`lily-${row}-${col}`}
-            source={v === 0 ? SPRITES.lily : SPRITES.lilyPad}
-            style={{ position: 'absolute', left: col * tile + tile * 0.2, top: row * tile + tile * 0.36, width: tile * 0.62, height: tile * 0.62 }}
-            fadeDuration={0}
-          />,
-        );
-      }
-    }
-  });
+  const cells: ReactNode[] = [<Water key="water" level={level} tile={tile} reduceMotion={reduceMotion} />];
   level.grid.forEach((line, row) => {
     for (let col = 0; col < line.length; col++) {
       const pos = { position: 'absolute' as const, left: col * tile, top: row * tile, width: tile, height: h };
@@ -211,8 +167,11 @@ const Terrain = memo(function Terrain({ level, tile, reduceMotion, goalActive, c
         cells.push(<Image key={`${row}-${col}`} source={src} style={pos} fadeDuration={0} />);
       }
       if (ch === 'D' && isDoorLocked(level, state, row, col)) {
+        // The door stands on its own tile (about half a tile wide), not over the cliff and the row below.
+        const w = tile * DOOR_SCALE;
+        const door = { position: 'absolute' as const, left: col * tile + (tile - w) / 2, top: row * tile - tile * 0.03, width: w, height: w * BLOCK_RATIO };
         cells.push(
-          <Animated.View key={`door-${row}-${col}`} style={pos} exiting={reduceMotion ? undefined : FlipOutYLeft.duration(380)}>
+          <Animated.View key={`door-${row}-${col}`} style={door} exiting={reduceMotion ? undefined : FlipOutYLeft.duration(380)}>
             <Image source={TILES.door} style={styles.fill} fadeDuration={0} />
           </Animated.View>,
         );
@@ -719,12 +678,6 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   fill: { width: '100%', height: '100%' },
-  water: {
-    position: 'absolute',
-    overflow: 'hidden',
-    backgroundColor: '#3496E2',
-    borderColor: '#13202E',
-  },
   heroGlow: {
     position: 'absolute',
     backgroundColor: 'rgba(255,244,170,0.7)',

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { rewardedAdsAvailable, showRewardedAd } from '@/ads/rewarded';
@@ -6,10 +6,15 @@ import { CandyButton } from '@/components/candy-button';
 import { INK } from '@/components/comic-button';
 import { CoinIcon } from '@/components/icons';
 import { Fonts, Palette } from '@/constants/theme';
+import { trackAdReward, type AdPlacement } from '@/telemetry/firebase';
 
 type Props = {
   label: string;
+  /** Which reward this is, for analytics. */
+  placement: AdPlacement;
   onReward: () => void;
+  /** Shown after the label (a coin by default). */
+  icon?: ReactNode;
   style?: StyleProp<ViewStyle>;
 };
 
@@ -17,15 +22,26 @@ type Props = {
  * Opt-in "watch a video for a reward" button. It is clearly labelled as an ad, never
  * plays on its own, and renders nothing while ads are switched off.
  */
-export function RewardedAdButton({ label, onReward, style }: Props) {
+export function RewardedAdButton({ label, placement, onReward, icon = <CoinIcon size={24} />, style }: Props) {
   const [busy, setBusy] = useState(false);
+  // Closing the popup (or leaving the screen) while a video loads cancels it, so it never pops up later.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   if (!rewardedAdsAvailable()) return null;
 
   const watch = async () => {
     setBusy(true);
-    const earned = await showRewardedAd();
+    const earned = await showRewardedAd(() => mounted.current);
+    if (!mounted.current) return;
     setBusy(false);
-    if (earned) onReward();
+    if (!earned) return;
+    trackAdReward(placement);
+    onReward();
   };
 
   return (
@@ -40,7 +56,7 @@ export function RewardedAdButton({ label, onReward, style }: Props) {
           <Text style={styles.badgeText}>AD</Text>
         </View>
         <Text style={styles.label}>{label}</Text>
-        <CoinIcon size={24} />
+        {icon}
       </View>
     </CandyButton>
   );

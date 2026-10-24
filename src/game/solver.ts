@@ -1,5 +1,5 @@
-import { createInitialState, move, SPIKE_PERIOD } from './engine';
-import { DIRECTIONS, type Direction, type GameState, type Level } from './types';
+import { crateAt, createInitialState, DELTAS, isDoorLocked, isKeyTaken, isStarCollected, move, SPIKE_PERIOD } from './engine';
+import { DIRECTIONS, type Direction, type GameState, type Level, type Position } from './types';
 
 /** Everything that affects the future of a game, so equal keys can be explored once. */
 export function stateKey(s: GameState, timed = false): string {
@@ -55,6 +55,88 @@ function* search(level: Level, maxStates: number, start: GameState, slice: numbe
     frontier = next;
   }
   return null;
+}
+
+/** A cell the hero can walk onto and off again without changing anything but where they stand. */
+function isPlainGround(level: Level, s: GameState, row: number, col: number): boolean {
+  if (row < 0 || col < 0 || row >= level.rows || col >= level.cols || crateAt(s, row, col) >= 0) return false;
+  switch (level.grid[row][col]) {
+    case '.':
+    case 'S':
+    case 'C':
+    case 'B':
+      return true;
+    case '*':
+      return isStarCollected(level, s, row, col);
+    case 'k':
+      return isKeyTaken(level, s, row, col);
+    case 'D':
+      return !isDoorLocked(level, s, row, col);
+    default:
+      return false;
+  }
+}
+
+/** Every cell the hero can walk to over plain ground from where they stand (just their own cell if it isn't plain). */
+function walkableArea(level: Level, s: GameState): Position[] {
+  const { row, col } = s.player;
+  if (!isPlainGround(level, s, row, col)) return [s.player];
+  const area: Position[] = [s.player];
+  const seen = new Set([row * level.cols + col]);
+  for (let i = 0; i < area.length; i++) {
+    for (const [dr, dc] of Object.values(DELTAS)) {
+      const r = area[i].row + dr;
+      const c = area[i].col + dc;
+      if (seen.has(r * level.cols + c) || !isPlainGround(level, s, r, c)) continue;
+      seen.add(r * level.cols + c);
+      area.push({ row: r, col: c });
+    }
+  }
+  return area;
+}
+
+/**
+ * Whether the portal can be reached, searching crate pushes instead of single steps: every spot
+ * the hero can walk to freely counts as one position, as in Sokoban solvers. That makes crate
+ * levels thousands of times smaller to search, so a jammed crate is proven even on 8×8 boards.
+ * Only for walk levels without bees or spikes, where standing still in a spot changes nothing.
+ * Ends true (a way to win), false (none) or 'too-big'.
+ */
+function* pushSearch(level: Level, maxStates: number, start: GameState, slice: number): Generator<void, boolean | 'too-big'> {
+  const keyOf = (s: GameState, area: Position[]) => {
+    let first = area[0];
+    for (const p of area) if (p.row * level.cols + p.col < first.row * level.cols + first.col) first = p;
+    return stateKey({ ...s, player: first });
+  };
+  const startArea = walkableArea(level, start);
+  const seen = new Set([keyOf(start, startArea)]);
+  let frontier = [{ state: start, area: startArea }];
+  let sinceYield = 0;
+
+  while (frontier.length) {
+    const next: typeof frontier = [];
+    for (const { state, area } of frontier) {
+      for (const player of area) {
+        for (const dir of DIRECTIONS) {
+          const result = move(level, { ...state, player }, dir);
+          if (++sinceYield >= slice) {
+            sinceYield = 0;
+            yield;
+          }
+          if (!result.moved) continue;
+          if (result.state.status === 'won') return true;
+          const nextArea = walkableArea(level, result.state);
+          const k = keyOf(result.state, nextArea);
+          if (seen.has(k)) continue;
+          seen.add(k);
+          if (seen.size > maxStates) return 'too-big';
+          next.push({ state: result.state, area: nextArea });
+        }
+      }
+    }
+    frontier = next;
+  }
+  return false;
 }
 
 /** Breadth-first search for the shortest solution from `start` (the level's beginning by default). */
@@ -170,7 +252,9 @@ const DEAD_END_STATES_BIG = 3_000;
 export async function canStillWin(level: Level, state: GameState, cancelled: () => boolean): Promise<boolean | undefined> {
   if (state.status !== 'playing') return true;
   if (knownHint(level, state)) return true;
-  const run = search(level, bigLevels.has(level.id) ? DEAD_END_STATES_BIG : DEAD_END_STATES, state, HINT_SLICE);
+  const budget = bigLevels.has(level.id) ? DEAD_END_STATES_BIG : DEAD_END_STATES;
+  const byPushes = level.mode === 'walk' && level.bees.length === 0 && level.spikes.length === 0;
+  const run = byPushes ? pushSearch(level, budget, state, HINT_SLICE) : search(level, budget, state, HINT_SLICE);
   let step = run.next();
   while (!step.done) {
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -178,11 +262,12 @@ export async function canStillWin(level: Level, state: GameState, cancelled: () 
     step = run.next();
   }
   const found = step.value;
-  if (found === null) return false;
+  if (found === null || found === false) return false;
   if (found === 'too-big') {
     bigLevels.add(level.id);
     return true;
   }
+  if (found === true) return true;
   // Found a way: remember it, so the next moves along it (and hints) are instant.
   remember(level, state, found.moves);
   return true;

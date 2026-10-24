@@ -2,6 +2,12 @@
  * app.json holds the config; this only adds settings that depend on the EAS profile.
  * See docs/play-store.md → App size and docs/firebase.md.
  */
+/**
+ * AdMob App ID for Android (AdMob console → App settings). This is Google's sample ID, which only
+ * serves test ads: replace it with yours before releasing with ads on. See docs/ads.md.
+ */
+const ADMOB_ANDROID_APP_ID = 'ca-app-pub-3940256099942544~3347511713';
+
 module.exports = ({ config }) => {
   // eas.json → build.preview.env sets APP_VARIANT=preview.
   const preview = process.env.APP_VARIANT === 'preview';
@@ -11,6 +17,7 @@ module.exports = ({ config }) => {
     extra: { ...config.extra, appVariant: preview ? 'preview' : 'production' },
     plugins: [
       ...config.plugins,
+      ['react-native-google-mobile-ads', { androidAppId: ADMOB_ANDROID_APP_ID }],
       [
         'expo-build-properties',
         {

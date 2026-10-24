@@ -4,10 +4,11 @@ import { StyleSheet, Text, View } from 'react-native';
 import { BubbleText } from '@/components/bubble-text';
 import { CandyButton } from '@/components/candy-button';
 import { Avatar } from '@/components/avatar';
-import { BackIcon, CheckIcon, CoinIcon, FootprintsIcon, HomeIcon, LevelsIcon, LightbulbIcon, PlayIcon, RestartIcon, StarIcon, TrophyIcon } from '@/components/icons';
+import { BackIcon, CheckIcon, CoinIcon, FootprintsIcon, LevelsIcon, LightbulbIcon, PlayIcon, RestartIcon, StarIcon, TrophyIcon } from '@/components/icons';
 import { Overlay, Panel } from '@/components/panel';
 import { RewardedAdButton } from '@/components/rewarded-ad-button';
 import { StarRow } from '@/components/star-row';
+import { HINTS_PER_VIDEO } from '@/ads/config';
 import { type ButtonColor, Fonts, Palette } from '@/constants/theme';
 import type { Skin } from '@/game/skins';
 import { LEVEL_COUNT } from '@/game/levels';
@@ -74,12 +75,12 @@ type CompleteProps = {
   replayBonus: boolean;
   skin: Skin;
   hasNext: boolean;
-  onHome: () => void;
+  onLevels: () => void;
   onReplay: () => void;
   onNext: () => void;
 };
 
-export function LevelCompleteOverlay({ level, stars, moves, timeMs, coinsEarned, replayBonus, skin, hasNext, onHome, onReplay, onNext }: CompleteProps) {
+export function LevelCompleteOverlay({ level, stars, moves, timeMs, coinsEarned, replayBonus, skin, hasNext, onLevels, onReplay, onNext }: CompleteProps) {
   const { reduceMotion, earnCoins } = useGame();
   const [doubled, setDoubled] = useState(false);
   return (
@@ -118,6 +119,7 @@ export function LevelCompleteOverlay({ level, stars, moves, timeMs, coinsEarned,
       {coinsEarned > 0 && !doubled ? (
         <RewardedAdButton
           label="Double coins"
+          placement="double_coins"
           onReward={() => {
             earnCoins(coinsEarned);
             setDoubled(true);
@@ -126,7 +128,7 @@ export function LevelCompleteOverlay({ level, stars, moves, timeMs, coinsEarned,
         />
       ) : null}
       <View style={styles.actions}>
-        <RoundAction color="blue" label="Home" icon={<HomeIcon size={36} />} onPress={onHome} />
+        <RoundAction color="purple" label="Levels" icon={<LevelsIcon size={34} />} onPress={onLevels} />
         <RoundAction color="orange" label="Replay" icon={<RestartIcon size={36} />} onPress={onReplay} />
         {hasNext ? <RoundAction big color="green" label="Next" icon={<PlayIcon size={42} />} onPress={onNext} /> : null}
       </View>
@@ -142,10 +144,9 @@ type PauseProps = {
   onResume: () => void;
   onRestart: () => void;
   onLevels: () => void;
-  onHome: () => void;
 };
 
-export function PauseOverlay({ level, skin, starsGot, moves, onResume, onRestart, onLevels, onHome }: PauseProps) {
+export function PauseOverlay({ level, skin, starsGot, moves, onResume, onRestart, onLevels }: PauseProps) {
   return (
     <Overlay>
       <Ribbon text="Paused" color={Palette.blue} />
@@ -184,7 +185,36 @@ export function PauseOverlay({ level, skin, starsGot, moves, onResume, onRestart
       <View style={styles.actions}>
         <RoundAction color="orange" label="Restart" icon={<RestartIcon size={34} />} onPress={onRestart} />
         <RoundAction color="purple" label="Levels" icon={<LevelsIcon size={32} />} onPress={onLevels} />
-        <RoundAction color="blue" label="Home" icon={<HomeIcon size={34} />} onPress={onHome} />
+      </View>
+    </Overlay>
+  );
+}
+
+/** The free hints for this level are used up: offer an opt-in video for more, or just keep playing. */
+export function MoreHintsOverlay({ skin, onReward, onClose }: { skin: Skin; onReward: () => void; onClose: () => void }) {
+  return (
+    <Overlay>
+      <Ribbon text="More hints?" color={Palette.purple} />
+      <Panel style={styles.panel}>
+        <View style={styles.introRow}>
+          <Avatar skin={skin} size={84} tilt={-4} />
+          <View style={styles.stuckText}>
+            <Text style={[styles.message, styles.introText]}>{"You've used the free hint here."}</Text>
+            <Text style={styles.stuckTip}>
+              Watch a short video to get {HINTS_PER_VIDEO === 1 ? 'another one' : `${HINTS_PER_VIDEO} more`}, or try on your own!
+            </Text>
+          </View>
+        </View>
+      </Panel>
+      <RewardedAdButton
+        label={HINTS_PER_VIDEO === 1 ? 'Get a hint' : `Get ${HINTS_PER_VIDEO} hints`}
+        placement="hints"
+        icon={<LightbulbIcon size={24} color="#FFD21F" />}
+        onReward={onReward}
+        style={styles.adButton}
+      />
+      <View style={styles.actions}>
+        <RoundAction big color="green" label="Keep playing" icon={<PlayIcon size={42} />} onPress={onClose} />
       </View>
     </Overlay>
   );

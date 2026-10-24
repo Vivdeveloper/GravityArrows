@@ -5,7 +5,7 @@ All generators need Python 3 with Pillow (`pip install pillow`), except the soun
 | Output | Command | Source |
 |---|---|---|
 | App icons, splash, store graphics | `npm run icons` | `scripts/art/logo.png` |
-| Board blocks (`assets/images/tiles/`) and board elements (`assets/images/elements/`) | `python3 scripts/art/generate_tiles.py` | Drawn in code |
+| Board blocks (`assets/images/tiles/`) and board elements (`assets/images/elements/`) | `python3 scripts/art/generate_tiles.py` (`... generate_tiles.py water` for only the water rock) | Drawn in code |
 | Backgrounds (`assets/images/backgrounds/`) | Hand-made | `scene_bg.jpg` (gameplay) from `scripts/art/scene_bg.png`; `home-scene.jpg` (home screen) |
 | Skin portraits (`assets/images/avatars/`) | `python3 scripts/art/make_skins.py` (or `... make_skins.py kofi zara` for some) | `scripts/art/portraits/` |
 | Sounds and music (`assets/sounds/`) | `npm run sounds` | Made in code |
@@ -14,12 +14,19 @@ All generators need Python 3 with Pillow (`pip install pillow`), except the soun
 
 | Folder | What goes there | Used in |
 |---|---|---|
-| `assets/images/tiles/` | Board blocks: grass, walls, water, ice, crack, arrow pads, spikes, spring, portal, button, gate | `TILES` in `src/components/game/tile-images.ts` |
-| `assets/images/elements/` | Things that sit on the board: star, key, door, crate, bee, lily, lily pad | `SPRITES` in the same file (the door is `TILES.door`) |
+| `assets/images/tiles/` | Board blocks: grass, walls, ice, crack, arrow pads, spikes, spring, portal, button, gate | `TILES` in `src/components/game/tile-images.ts` |
+| `assets/images/elements/` | Things that sit on the board: star, key, door, crate, bee, lily, lily pad, water rock | `SPRITES` in the same file (the door is `TILES.door`) |
 | `assets/images/backgrounds/` | Full-screen backgrounds: gameplay (`scene_bg.jpg`) and home screen (`home-scene.jpg`) | `SCENERY` in the same file; `src/app/index.tsx` |
 | `assets/images/avatars/` | Skin portraits (generated, see Skins below) | `src/game/skins.ts` |
 
 Only images the code `require`s ship in the app. Keep large source art (PNG originals, backups, work in progress) in `scripts/art/`, not under `assets/`.
+
+## Water
+
+- Water is drawn and animated in code in `src/components/game/water.tsx`: one deep-blue gradient per lake, two layers of caustics (the light net on the bottom of a pool, `tiles/water_caustics.png`) drifting in different directions, flashing sun glints, pale shallows along the shore, and rocks and lilies bobbing in spreading ripples.
+- Bottom-row lakes get a waterfall front face (falling streaks and mist), so they end level with the blocks' cliffs.
+- The caustics and rocks (`water_rock.png`) come from `python3 scripts/art/generate_tiles.py water`. Rocks and lilies sit on about a quarter of water cells (`waterDecoration` in `water.tsx`).
+- With Reduce Motion on, the water stands still.
 
 ## Skins
 

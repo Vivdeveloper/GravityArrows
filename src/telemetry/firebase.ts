@@ -65,6 +65,13 @@ export function trackHint(level: number, stuck: boolean) {
   if (analytics) safely(() => analytics.logEvent(analytics.getAnalytics(), 'hint_used', { level, stuck }));
 }
 
+/** Where an opt-in rewarded video was watched to the end (see docs/ads.md). */
+export type AdPlacement = 'skins_coins' | 'double_coins' | 'hints' | 'chest' | 'skin';
+
+export function trackAdReward(placement: AdPlacement) {
+  if (analytics) safely(() => analytics.logEvent(analytics.getAnalytics(), 'ad_reward', { placement }));
+}
+
 /** Sends a caught error to Crashlytics (uncaught JS errors are reported automatically). */
 export function reportError(error: unknown) {
   if (!crashlytics) return;

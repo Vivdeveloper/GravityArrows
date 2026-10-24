@@ -46,7 +46,7 @@ function DemoTile({ floor, children }: { floor: ImageSourcePropType; children?: 
 const THINGS = [
   { art: <Sprite source={SPRITES.star} />, title: 'Stars', sound: 'SHINY!', color: '#FFC93C', text: 'Grab every star before the portal opens.' },
   { art: <Block source={TILES.goalOn} />, title: 'Portal', sound: 'WHOOSH!', color: '#36B8F5', text: 'Your goal! It glows when all stars are found.' },
-  { art: <Block source={TILES.wallRock} />, title: 'Rocks & trees', sound: 'THUD!', color: '#8D99AE', text: 'Rocks, bushes and trees block the way. Go around.' },
+  { art: <Block source={TILES.wallRock} />, title: 'Rocks & trees', sound: 'THUD!', color: '#8D99AE', text: 'Rocks and trees block the way. Go around.' },
   { art: <Sprite source={SPRITES.key} />, title: 'Keys', sound: 'CLICK!', color: '#FF9F1C', text: 'Each key unlocks one wooden door.' },
   { art: <Block source={TILES.buttonUp} />, title: 'Buttons', sound: 'BOOP!', color: '#FF5A5F', text: 'Step on one to flip the purple gates.' },
   { art: <Block source={TILES.gateClosed} />, title: 'Gates', sound: 'CLANG!', color: '#9B5CF0', text: 'Closed gates block you. Open ones let you pass.' },

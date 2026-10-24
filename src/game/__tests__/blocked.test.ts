@@ -20,7 +20,7 @@ describe('why a move did not work', () => {
     const level = make(['S#G']);
     const reason = blockedReason(level, createInitialState(level), 'right');
     expect(reason).toBe(wallKind(0, 1));
-    expect(['rock', 'bush', 'tree']).toContain(reason);
+    expect(['rock', 'tree']).toContain(reason);
   });
 
   it('names water and a crate that cannot be pushed', () => {

@@ -68,7 +68,7 @@ Release to an **Internal testing** track first to catch crashes before the publi
 
 ## Play Console setup (first release)
 
-1. **Privacy policy**: `store/privacy-policy.html` is live at **https://vivdeveloper.github.io/gravity-arrows-privacy/** (repo: github.com/Vivdeveloper/gravity-arrows-privacy). Paste this URL in *App content → Privacy policy*. To change it, edit that repo's `index.html`.
+1. **Privacy policy**: `store/privacy-policy.html` is a copy of the live policy at **https://vivdeveloper.github.io/gravityarrows_pages/privacy/** (repo: github.com/Vivdeveloper/gravityarrows_pages, which also has the Terms of Use at `/terms/`). Paste this URL in *App content → Privacy policy*. To change it, edit `privacy/index.html` in that repo and this copy together. It already describes the optional child-safe AdMob videos, so it stays correct when ads are switched on.
 2. **Target audience and content**: choose ages **5 and under**, **6–8** and/or **9–12**. Answer that the app does not contain ads.
 3. **Data safety** (because of Firebase Analytics and Crashlytics):
    - Does your app collect or share any of the required user data types? **Yes**.

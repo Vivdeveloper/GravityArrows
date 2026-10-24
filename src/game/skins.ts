@@ -5,6 +5,11 @@ export type Skin = {
   name: string;
   /** Coins needed to unlock (0 = free). Coins are only earned by playing — there are no purchases. */
   price: number;
+  /**
+   * Video-only skins: unlocked by watching this many opt-in videos instead of coins (price is 0).
+   * Hidden while ads are off, unless already owned.
+   */
+  videos?: number;
   /** Comic-style portrait shown inside an inked panel. Variants are made by scripts/art/make_skins.py. */
   image: ImageSourcePropType;
   /** Card colour behind the portrait on the Skins screen. */
@@ -59,9 +64,14 @@ export const SKINS: Skin[] = [
   { id: 'dino_orange', name: 'Tiger Dino', price: 800, image: require('@/assets/images/avatars/dino_orange.jpg'), background: GREEN },
   { id: 'robo_pink', name: 'Disco Robo', price: 900, image: require('@/assets/images/avatars/robo_pink.jpg'), background: GOLD },
   { id: 'robo_silver', name: 'Silver Robo', price: 1000, image: require('@/assets/images/avatars/robo_silver.jpg'), background: GOLD },
+
+  // Video-only friends (see docs/ads.md).
+  { id: 'kitty_star', name: 'Star Kitty', price: 0, videos: 3, image: require('@/assets/images/avatars/kitty_star.jpg'), background: CREAM },
+  { id: 'dino_gold', name: 'Gold Dino', price: 0, videos: 4, image: require('@/assets/images/avatars/dino_gold.jpg'), background: GREEN },
+  { id: 'robo_teal', name: 'Sea Robo', price: 0, videos: 5, image: require('@/assets/images/avatars/robo_teal.jpg'), background: BLUE },
 ];
 
-export const FREE_SKIN_IDS = SKINS.filter((s) => s.price === 0).map((s) => s.id);
+export const FREE_SKIN_IDS = SKINS.filter((s) => s.price === 0 && !s.videos).map((s) => s.id);
 
 export function getSkin(id: string): Skin {
   return SKINS.find((s) => s.id === id) ?? SKINS[0];

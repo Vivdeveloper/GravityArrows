@@ -16,6 +16,7 @@ import Svg, { Path } from 'react-native-svg';
 
 import { BubbleText } from '@/components/bubble-text';
 import { ComicButton, INK } from '@/components/comic-button';
+import { DailyChest } from '@/components/daily-chest';
 import { GearIcon, PlayIcon, QuestionIcon, ShirtIcon, TrophyIcon } from '@/components/icons';
 import { InkIcon } from '@/components/ink-icon';
 import { MaxContentWidth } from '@/constants/theme';
@@ -168,6 +169,8 @@ export default function HomeScreen() {
           ))}
         </View>
       </View>
+      {/* Last, so its popup covers the whole screen. */}
+      <DailyChest top={insets.top + 10} right={14} />
     </View>
   );
 }

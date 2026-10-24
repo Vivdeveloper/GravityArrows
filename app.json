@@ -12,7 +12,7 @@
     "scheme": "gravityarrows",
     "userInterfaceStyle": "light",
     "android": {
-      "package": "com.vivgame.gravityarrows",
+      "package": "com.vivlab.gravityarrow",
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#3FA9F5",
@@ -31,7 +31,8 @@
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
         "com.google.android.gms.permission.AD_ID",
         "android.permission.ACCESS_ADSERVICES_AD_ID",
-        "android.permission.ACCESS_ADSERVICES_ATTRIBUTION"
+        "android.permission.ACCESS_ADSERVICES_ATTRIBUTION",
+      "android.permission.ACCESS_ADSERVICES_TOPICS"
       ],
       "permissions": [
         "android.permission.MODIFY_AUDIO_SETTINGS"

@@ -72,6 +72,29 @@ export function CoinIcon({ size = 24 }: IconProps) {
   );
 }
 
+/** A wooden treasure chest with gold bands; `open` shows the lid up and coins inside. */
+export function ChestIcon({ size = 48, open = false }: IconProps & { open?: boolean }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 48 48">
+      {open ? (
+        <>
+          <Path d="M8 10 H40 L37 20 H11 Z" fill="#B8692C" stroke="#13202E" strokeWidth={2.5} strokeLinejoin="round" />
+          <Circle cx={18} cy={21} r={4.5} fill="#FFC93C" stroke="#E09A12" strokeWidth={1.8} />
+          <Circle cx={26} cy={19.5} r={4.5} fill="#FFC93C" stroke="#E09A12" strokeWidth={1.8} />
+          <Circle cx={32} cy={22} r={4} fill="#FFC93C" stroke="#E09A12" strokeWidth={1.8} />
+        </>
+      ) : (
+        <Path d="M7 22 Q7 10 24 10 Q41 10 41 22 Z" fill="#B8692C" stroke="#13202E" strokeWidth={2.5} strokeLinejoin="round" />
+      )}
+      <Rect x={7} y={22} width={34} height={18} rx={3} fill="#9A5420" stroke="#13202E" strokeWidth={2.5} />
+      <Rect x={12} y={22} width={5} height={18} fill="#FFC93C" stroke="#13202E" strokeWidth={1.5} />
+      <Rect x={31} y={22} width={5} height={18} fill="#FFC93C" stroke="#13202E" strokeWidth={1.5} />
+      <Rect x={20} y={20} width={8} height={9} rx={2} fill="#FFE68A" stroke="#13202E" strokeWidth={2} />
+      <Circle cx={24} cy={24.5} r={1.6} fill="#13202E" />
+    </Svg>
+  );
+}
+
 export function KeyIcon({ size = 24, color = '#FFC93C' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 48 48">

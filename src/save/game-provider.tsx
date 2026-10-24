@@ -6,6 +6,8 @@ import {
   applyLevelResult,
   buySkin as buySkinPure,
   DEFAULT_SAVE,
+  openChest as openChestPure,
+  watchSkinVideo as watchSkinVideoPure,
   selectSkin as selectSkinPure,
   type LevelResult,
   type SaveData,
@@ -22,6 +24,10 @@ type GameContextValue = {
   buySkin: (skinId: string) => boolean;
   selectSkin: (skinId: string) => void;
   earnCoins: (amount: number) => void;
+  /** Opens today's treasure chest (double coins after an opt-in video). */
+  openChest: (doubled: boolean) => void;
+  /** Counts a watched opt-in video towards a video-only skin; the last one unlocks and wears it. */
+  watchSkinVideo: (skinId: string) => void;
   updateSettings: (patch: Partial<Settings>) => void;
   markIntroSeen: (levelId: number) => void;
   markRemindersAsked: () => void;
@@ -78,6 +84,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const earnCoins = useCallback((amount: number) => commit(addCoins(saveRef.current, amount)), [commit]);
 
+  const openChest = useCallback((doubled: boolean) => commit(openChestPure(saveRef.current, doubled)), [commit]);
+
+  const watchSkinVideo = useCallback((skinId: string) => commit(watchSkinVideoPure(saveRef.current, skinId)), [commit]);
+
   const updateSettings = useCallback(
     (patch: Partial<Settings>) => commit({ ...saveRef.current, settings: { ...saveRef.current.settings, ...patch } }),
     [commit],
@@ -110,12 +120,28 @@ export function GameProvider({ children }: { children: ReactNode }) {
       buySkin,
       selectSkin,
       earnCoins,
+      openChest,
+      watchSkinVideo,
       updateSettings,
       markIntroSeen,
       markRemindersAsked,
       resetProgress,
     }),
-    [loaded, save, systemReduceMotion, completeLevel, buySkin, selectSkin, earnCoins, updateSettings, markIntroSeen, markRemindersAsked, resetProgress],
+    [
+      loaded,
+      save,
+      systemReduceMotion,
+      completeLevel,
+      buySkin,
+      selectSkin,
+      earnCoins,
+      openChest,
+      watchSkinVideo,
+      updateSettings,
+      markIntroSeen,
+      markRemindersAsked,
+      resetProgress,
+    ],
   );
 
   return <GameContext value={value}>{children}</GameContext>;

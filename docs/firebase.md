@@ -1,6 +1,6 @@
 # Firebase
 
-The app is registered in the Firebase project **gravityarrows** as the Android app `com.vivgame.gravityarrows`, and uses **Google Analytics for Firebase** and **Firebase Crashlytics** (React Native Firebase v26).
+The app is registered in the Firebase project **gravityarrows** as the Android app `com.vivlab.gravityarrow` (`google-services.json` must be downloaded for that package; the app was first registered as `com.vivgame.gravityarrows`), and uses **Google Analytics for Firebase** and **Firebase Crashlytics** (React Native Firebase v26).
 
 ## Files
 
@@ -48,6 +48,7 @@ In production builds Analytics also sends its automatic events (`first_open`, `s
 | `level_end` | A level is finished | `level`, `success` |
 | `level_result` | A level is finished | `level`, `stars`, `moves`, `hints` |
 | `hint_used` | The hint button is tapped | `level`, `stuck` |
+| `ad_reward` | An opt-in video was watched to the end (ads are off today, see [ads.md](ads.md)) | `placement`: `skins_coins`, `double_coins`, `hints`, `chest` or `skin` |
 
 Crashlytics gets uncaught JavaScript and native crashes automatically, the current `level` as a crash attribute, a short log ("Level 12 started"), and save-file errors via `reportError`.
 
@@ -62,6 +63,6 @@ Never send names, free text or anything a child types.
 
 Firebase changes the Play Console answers. When you change what's collected, update:
 
-- `store/privacy-policy.html` (then the live page, see [play-store.md](play-store.md)) and `store/privacy-policy-with-ads.html`.
+- `store/privacy-policy.html` and the live page it copies (see [play-store.md](play-store.md)).
 - The Settings → Privacy text in `src/app/settings.tsx`.
 - The **Data safety** answers in [play-store.md](play-store.md).

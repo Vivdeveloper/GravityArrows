@@ -1,15 +1,16 @@
 import { beeAt, crateAt, DELTAS, isCrackBroken, isDoorLocked, isGateClosed, spikesUpOnMove } from './engine';
 import type { Direction, GameState, Level } from './types';
 
-export type WallKind = 'rock' | 'bush' | 'tree';
+export type WallKind = 'rock' | 'tree';
 
 /**
- * Which obstacle a wall cell shows: only boulders, bushes and trees, so kids learn one look for
- * "blocked". Shared by the board art and the "in the way" popup so both name the same thing.
+ * Which obstacle a wall cell shows: only boulders and trees, so kids learn one look for
+ * "blocked" (green bushes were too easy to miss on the grass). Shared by the board art and the
+ * "in the way" popup so both name the same thing.
  */
 export function wallKind(row: number, col: number): WallKind {
   const v = (row * 5 + col * 3) % 6;
-  return v < 3 ? 'rock' : v < 5 ? 'bush' : 'tree';
+  return v < 4 ? 'rock' : 'tree';
 }
 
 export type BlockedReason =
@@ -47,7 +48,6 @@ export function blockedReason(level: Level, state: GameState, dir: Direction): B
 /** Short, friendly words for the popup: what is in the way, then what to try. */
 export const BLOCKED_TEXT: Record<BlockedReason, { title: string; tip: string }> = {
   rock: { title: 'A rock is in the way!', tip: 'Try another way.' },
-  bush: { title: 'A bush is in the way!', tip: 'Try another way.' },
   tree: { title: 'A tree is in the way!', tip: 'Try another way.' },
   edge: { title: "That's the edge!", tip: 'Try another way.' },
   water: { title: 'Too much water!', tip: 'Go around it.' },

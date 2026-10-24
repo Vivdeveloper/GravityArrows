@@ -1,4 +1,5 @@
 import { LEVEL_COUNT } from '@/game/levels';
+import { CHEST_COINS } from '@/ads/config';
 import { FREE_SKIN_IDS, SKINS } from '@/game/skins';
 
 export type Settings = {
@@ -31,6 +32,10 @@ export type SaveData = {
   remindersAsked: boolean;
   /** Level id → local day ("2026-10-11") its replay bonus was last paid. Only today's entries are kept. */
   replayBonusDay: Record<number, string>;
+  /** Local day the daily treasure chest was last opened, or null if never. */
+  chestDay: string | null;
+  /** Video-only skin id → opt-in videos watched towards it (removed once the skin is unlocked). */
+  skinVideos: Record<string, number>;
   settings: Settings;
 };
 
@@ -63,6 +68,8 @@ export const DEFAULT_SAVE: SaveData = {
   seenIntros: [],
   remindersAsked: false,
   replayBonusDay: {},
+  chestDay: null,
+  skinVideos: {},
   settings: DEFAULT_SETTINGS,
 };
 
@@ -111,7 +118,32 @@ export function applyLevelResult(save: SaveData, levelId: number, stars: number,
 
 export function canBuySkin(save: SaveData, skinId: string): boolean {
   const skin = SKINS.find((s) => s.id === skinId);
-  return !!skin && !save.ownedSkins.includes(skinId) && save.coins >= skin.price;
+  // Video-only skins are never sold for coins (their price is 0).
+  return !!skin && !skin.videos && !save.ownedSkins.includes(skinId) && save.coins >= skin.price;
+}
+
+/**
+ * Counts one watched video towards a video-only skin. The last one unlocks it and puts it on.
+ * Returns the save unchanged for any other skin or one already owned.
+ */
+export function watchSkinVideo(save: SaveData, skinId: string): SaveData {
+  const skin = SKINS.find((s) => s.id === skinId);
+  if (!skin?.videos || save.ownedSkins.includes(skinId)) return save;
+  const watched = (save.skinVideos[skinId] ?? 0) + 1;
+  if (watched < skin.videos) return { ...save, skinVideos: { ...save.skinVideos, [skinId]: watched } };
+  const { [skinId]: _done, ...skinVideos } = save.skinVideos;
+  return { ...save, ownedSkins: [...save.ownedSkins, skinId], selectedSkin: skinId, skinVideos };
+}
+
+/** Whether today's treasure chest is still waiting on the home screen. */
+export function chestReady(save: SaveData, today = localDay()): boolean {
+  return save.chestDay !== today;
+}
+
+/** Opens today's chest: CHEST_COINS, or twice that after an opt-in video. Once per local day. */
+export function openChest(save: SaveData, doubled: boolean, today = localDay()): SaveData {
+  if (!chestReady(save, today)) return save;
+  return { ...save, coins: save.coins + CHEST_COINS * (doubled ? 2 : 1), chestDay: today };
 }
 
 /** Spends earned coins on a skin and wears it. Returns null if not affordable. */
@@ -164,6 +196,17 @@ function dayMap(v: unknown): Record<number, string> {
   return out;
 }
 
+/** Videos watched per video-only skin that isn't owned yet. */
+function videoMap(v: unknown, owned: string[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!isRecord(v)) return out;
+  for (const [id, n] of Object.entries(v)) {
+    const skin = SKINS.find((s) => s.id === id);
+    if (skin?.videos && !owned.includes(id) && typeof n === 'number' && n >= 1) out[id] = Math.min(Math.floor(n), skin.videos - 1);
+  }
+  return out;
+}
+
 /** Turns whatever is in storage into a valid save, falling back to defaults for anything broken. */
 export function sanitizeSave(raw: unknown): SaveData {
   if (!isRecord(raw)) return DEFAULT_SAVE;
@@ -190,6 +233,8 @@ export function sanitizeSave(raw: unknown): SaveData {
     seenIntros: Array.isArray(raw.seenIntros) ? raw.seenIntros.filter((n): n is number => typeof n === 'number') : [],
     remindersAsked: raw.remindersAsked === true,
     replayBonusDay: dayMap(raw.replayBonusDay),
+    chestDay: typeof raw.chestDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.chestDay) ? raw.chestDay : null,
+    skinVideos: videoMap(raw.skinVideos, ownedSkins),
     settings: {
       sound: flag('sound'),
       music: flag('music'),
