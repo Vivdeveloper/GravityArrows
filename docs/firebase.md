@@ -1,6 +1,6 @@
 # Firebase
 
-The app is registered in the Firebase project **gravityarrows** as the Android app `com.vivlab.gravityarrow` (`google-services.json` must be downloaded for that package; the app was first registered as `com.vivgame.gravityarrows`), and uses **Google Analytics for Firebase** and **Firebase Crashlytics** (React Native Firebase v26).
+The app is registered in the Firebase project **gravity-arrow** as the Android app `com.vivlab.gravityarrow`, and uses **Google Analytics for Firebase** and **Firebase Crashlytics** (React Native Firebase v26).
 
 ## Files
 

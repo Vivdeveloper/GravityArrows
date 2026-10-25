@@ -1,21 +1,21 @@
 {
   "project_info": {
-    "project_number": "465709848621",
-    "project_id": "gravityarrows",
-    "storage_bucket": "gravityarrows.firebasestorage.app"
+    "project_number": "949768837475",
+    "project_id": "gravity-arrow",
+    "storage_bucket": "gravity-arrow.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:465709848621:android:0a3273c2e4e3054b0600a4",
+        "mobilesdk_app_id": "1:949768837475:android:9ee9dabba693c094265b56",
         "android_client_info": {
-          "package_name": "com.vivgame.gravityarrows"
+          "package_name": "com.vivlab.gravityarrow"
         }
       },
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyDYkH4C3pRczDtVuYfBuXPdpy78CinPQjo"
+          "current_key": "AIzaSyCcAO1ah4Jd8FOqXasM2mUB_DlF25tCbUM"
         }
       ],
       "services": {
